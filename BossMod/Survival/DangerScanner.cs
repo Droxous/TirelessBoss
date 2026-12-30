@@ -45,7 +45,6 @@ public sealed class DangerScanner
     private const float SameWave = 0.75f; // zones this close together have to be avoided at the same time
     private const int MaxWaves = 3;
     private const int MaxFollowUps = 16; // looking ahead is the expensive part, so only do it for the best spots
-    private const float FollowUpMilliseconds = 2; // a few fights have areas that take very long to calculate
     private const float FollowUpReach = 14;
     private const float SameDirection = 0.95f; // cosine, about 18 degrees
     private const float OtherDistance = 3;
@@ -54,6 +53,8 @@ public sealed class DangerScanner
     public readonly record struct Request(WPos Position, float Speed, DateTime Now, float Rtt, float LeaveMargin, Actor? Target = null, float AttackRange = 0);
 
     private readonly record struct Candidate(WPos Position, float Distance, float Score);
+    public float LookAheadMilliseconds { get; init; } = 2; // a few fights have areas that take very long to calculate; then the best spot so far has to do
+
     private readonly List<Candidate> _candidates = [];
     private readonly List<Sdf> _blocking = [];
     private readonly List<(Sdf Shape, float Time)> _onTheWay = []; // zones that the player isn't in yet
@@ -245,7 +246,7 @@ public sealed class DangerScanner
                 var later = FollowUp(hints, req, c.Position, timeToHit, speed);
                 if (chosen is not { } other || c.Score + later < other.Score)
                     chosen = (c, c.Score + later);
-                if (later <= 0 || ++followUps >= MaxFollowUps || Stopwatch.GetElapsedTime(started).TotalMilliseconds > FollowUpMilliseconds)
+                if (later <= 0 || ++followUps >= MaxFollowUps || Stopwatch.GetElapsedTime(started).TotalMilliseconds > LookAheadMilliseconds)
                     break;
                 // the neighbours have the same problem, so look in another direction or at a different distance
                 var (here, way) = (req.Position, c.Position - req.Position);

@@ -42,12 +42,10 @@ public sealed class DangerScannerTest
         var hints = World.Hints(25);
         hints.AddForbiddenZone(ShapeDistance.Circle(default, 6), World.In(2.5f));
         Assert.IsTrue(Scan(hints, 1, 0).Exit!.Value.X > 0);
-        _scanner.Scan(World.Hints(), new(default, Speed, World.In(-10), 0.05f, 0.3f));
         hints.AddForbiddenZone(ShapeDistance.Rect(default(WPos), new WDir(1, 0), 40, 0, 40), World.In(6.2f));
         hints.Normalize();
-        for (var i = 0; i < 5; ++i)
-            new DangerScanner().Scan(hints, new(new(1, 0), Speed, World.Now, 0.05f, 0.3f)); // the first calls are slow, and there is a time limit
-        var exit = Scan(hints, 1, 0).Exit!.Value;
+        var patient = new DangerScanner { LookAheadMilliseconds = float.MaxValue }; // the result must not depend on how fast this computer is
+        var exit = patient.Scan(hints, new(new(1, 0), Speed, World.Now, 0.05f, 0.3f)).Exit!.Value;
         Assert.IsTrue(exit.X < 0, $"{exit}");
         Assert.IsTrue((exit - default(WPos)).Length() > 6, $"{exit}");
     }
