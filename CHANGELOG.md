@@ -2,6 +2,20 @@
 
 The release takes its text from the section of its version.
 
+## 1.6.0.0
+
+Better ground maps, a clear view of the enemy, and no more standing still after an error. Not tested in the game yet.
+
+- Movement: Whoever fights from afar walks to the closest spot from which the enemy can be seen, instead of standing behind a corner where every spell fails.
+- Movement: An error in one fight or in one story duty no longer stops everything else, and the character no longer keeps running in its last direction.
+- Story duties: If no way is found, for example because a door just opened, it asks again up to five times instead of giving up. With Tireless Navigation the last point of a way is no longer left out.
+- Obstacle maps: In the open world the map is made as soon as you target an enemy close by. It only covers the place of the fight, so it is ready sooner. It works on slopes too.
+- Obstacle maps: Ground that nobody can walk on also counts as blocked where the map ends, so attacks are not dodged over the edge of a platform.
+- Obstacle maps: Where the maps of two rooms overlap, it uses the one that knows the ground below you.
+- Obstacle maps: If a map can't be made because the navigation plugin is just being updated, it tries again every 30 seconds instead of never.
+- Obstacle maps: A crash while saving can't destroy the list of maps, and a broken list no longer takes the built-in maps along.
+- Attacks: Forgets that distance helps against an attack once it hurts just as much close by, and that an attack was strong once it has been much weaker twelve times in a row.
+
 ## 1.5.0.0
 
 Less work for your computer. Not tested in the game yet.
