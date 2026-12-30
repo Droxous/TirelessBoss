@@ -2,6 +2,12 @@
 
 The release takes its text from the section of its version.
 
+## 1.6.2.0
+
+Not tested in the game yet.
+
+- Movement: Gets the walls of a place from Tireless Navigation again. Since Tireless Navigation 2.12 it got none, so in places without a map of its own it didn't know about walls.
+
 ## 1.6.1.0
 
 Takes over what is new in Boss Mod 7.5.8.31. Not tested in the game yet.
