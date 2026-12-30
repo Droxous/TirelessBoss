@@ -46,6 +46,8 @@ internal sealed class TickService(
     ConfigUI globalConfigUi,
     DeathRecap recap,
     ShapeLearner learner,
+    AttackMemory memory,
+    Tuning tuning,
     IDalamudPluginInterface dalamud,
     IEnumerable<MainDevWindow> devWindow,
     IEnumerable<MainDebugWindow> debugWindow
@@ -60,16 +62,19 @@ internal sealed class TickService(
     private AIWindow _wndAI;
     private MainWindow _wndMain;
     private SurvivalHud _wndHud;
+    private WarningWindow _wndWarning;
 #nullable restore
 
+    private readonly WarningSound _warningSound = new();
     private TimeSpan _prevUpdateTime;
     private readonly DtrConfig _uiConfig = configRoot.Get<DtrConfig>();
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         Theme.LoadFonts(uiBuilder.FontAtlas);
-        _wndMain = new(globalConfigUi, rotation, bossmod, hintsGlobal, survival, recap, learner, movementOverride, () => BossModCompat.RunningOriginal(dalamud));
+        _wndMain = new(globalConfigUi, rotation, bossmod, hintsGlobal, survival, recap, learner, memory, tuning, _warningSound, movementOverride, replayManager.Open, () => BossModCompat.RunningOriginal(dalamud));
         _wndHud = new(worldstateGlobal, hintsGlobal, survival, camera);
+        _wndWarning = new(worldstateGlobal, hintsGlobal, survival, movementOverride, _warningSound);
         _wndBossmod = new BossModuleMainWindow(bossmod, zonemod, hintsGlobal);
         _wndBossmodHints = new BossModuleHintsWindow(bossmod, zonemod, hintsGlobal);
         _wndZone = new ZoneModuleWindow(zonemod, rotation);
@@ -131,7 +136,9 @@ internal sealed class TickService(
         survival.Update();
         amex.FinishActionGather();
         recap.Update();
+        tuning.Update();
         _wndHud.Track();
+        _wndWarning.Track();
         wsSync.UpdateReplayState(rotation, movementOverride, hintsGlobal);
 
         var uiHidden = _uiConfig.HideWithGameUi && (gameGui.GameUiHidden || condition.Any(ConditionFlag.OccupiedInCutSceneEvent, ConditionFlag.WatchingCutscene78, ConditionFlag.WatchingCutscene));
@@ -178,6 +185,8 @@ internal sealed class TickService(
         _wndZone.Dispose();
         _wndBossmodHints.Dispose();
         _wndBossmod.Dispose();
+        _wndWarning.Dispose();
+        _warningSound.Dispose();
         _wndHud.Dispose();
         _wndMain.Dispose();
         Theme.DisposeFonts();

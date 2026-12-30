@@ -144,6 +144,26 @@ public abstract class Knockback(BossModule module, Enum? aid = default, bool ign
         }
     }
 
+    // when the player is going to be pushed, and whether that would end badly from the current spot; without those that nothing helps against
+    public IEnumerable<(DateTime Activation, bool Unsafe)> Threats(int slot, Actor actor)
+    {
+        if (IgnoreImmunes || MaxCasts <= 0)
+            yield break;
+
+        var from = actor.Position;
+        var count = 0;
+        foreach (var s in Sources(slot, actor))
+        {
+            if (IsImmune(slot, s.Activation) || s.Shape?.Check(from, s.Origin, s.Direction) == false)
+                continue;
+            var to = CalculateMovement(s, new(from))[0];
+            yield return (s.Activation, TrajectoryUnsafeImpl(slot, actor).CallOnce(from, to));
+            from = to;
+            if (++count == MaxCasts)
+                break;
+        }
+    }
+
     protected WVec CalculateMovement(Source src, WVec starting)
     {
         starting = WVec.Select(src.Shape?.Check(starting, src.Origin, src.Direction) ?? VBool.AllBitsSet, starting, WVec.Invalid);

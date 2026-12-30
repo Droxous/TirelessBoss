@@ -13,6 +13,7 @@ public sealed class DeathRecap : IDisposable
         public bool WasCasting { get; init; }
         public ActionID LastAction { get; init; }
         public float LastActionAgo { get; init; }
+        public string? Clip { get; set; } // the file to watch it again, as soon as it is written
 
         public Hit? Killer => Hits.Count > 0 ? Hits[^1] : null;
         public int Overkill => Hits.Count > 0 ? Math.Max(0, Hits[^1].Amount - (int)Hits[^1].HPBefore) : 0;
@@ -24,6 +25,7 @@ public sealed class DeathRecap : IDisposable
 
     private readonly WorldState _ws;
     private readonly SurvivalGuard _guard;
+    private readonly DeathClips? _clips;
     private readonly SurvivalConfig _config = Service.Config.Get<SurvivalConfig>();
     private readonly EventSubscriptions _subscriptions;
     private readonly List<Hit> _hits = [];
@@ -35,8 +37,9 @@ public sealed class DeathRecap : IDisposable
 
     public List<Death> Deaths { get; } = []; // latest first
 
-    public DeathRecap(WorldState ws, SurvivalGuard guard)
+    public DeathRecap(WorldState ws, SurvivalGuard guard, DeathClips? clips = null)
     {
+        _clips = clips;
         _ws = ws;
         _guard = guard;
         _subscriptions = new
@@ -51,6 +54,7 @@ public sealed class DeathRecap : IDisposable
 
     public void Update()
     {
+        _clips?.Update();
         var danger = _guard.Danger;
         if (danger.InDanger)
         {
@@ -97,6 +101,7 @@ public sealed class DeathRecap : IDisposable
             LastActionAgo = _lastAction.At == default ? 0 : (float)(_ws.CurrentTime - _lastAction.At).TotalSeconds,
         };
         _hits.Clear();
+        _clips?.Keep(path => death.Clip = path);
         Deaths.Insert(0, death);
         if (Deaths.Count > KeepDeaths)
             Deaths.RemoveAt(KeepDeaths);

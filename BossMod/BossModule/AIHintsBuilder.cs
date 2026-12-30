@@ -25,6 +25,8 @@ public sealed class AIHintsBuilder : IDisposable
     private readonly List<(ulong Target, Knowledge.Marker Marker, DateTime Activation)> _markers = [];
     private readonly StepPredictor _steps = new();
     private readonly ShapeLearner _learner;
+    private readonly AttackMemory _memory;
+    private readonly Dictionary<ulong, (Actor Caster, AttackMemory.Push Push, AOEShape? Shape, bool SingleTarget)> _activePushes = [];
     private readonly SurvivalConfig _survival = Service.Config.Get<SurvivalConfig>();
     private readonly Dictionary<ulong, (Actor Caster, Actor? Target, AOEShape Shape)> _activeGazes = [];
     private ArenaBoundsCircle? _activeFateBounds;
@@ -80,13 +82,14 @@ public sealed class AIHintsBuilder : IDisposable
         3967,
     ];
 
-    public AIHintsBuilder(WorldState ws, BossModuleManager bmm, ZoneModuleManager zmm, Pathfinding.ObstacleMapManager obstacles, ShapeLearner? learner = null)
+    public AIHintsBuilder(WorldState ws, BossModuleManager bmm, ZoneModuleManager zmm, Pathfinding.ObstacleMapManager obstacles, ShapeLearner? learner = null, AttackMemory? memory = null)
     {
         _ws = ws;
         _bmm = bmm;
         _zmm = zmm;
         Obstacles = obstacles;
         _learner = learner ?? new();
+        _memory = memory ?? new();
         _subscriptions = new
         (
             ws.Actors.CastStarted.Subscribe(OnCastStarted),
@@ -102,6 +105,7 @@ public sealed class AIHintsBuilder : IDisposable
     {
         _subscriptions.Dispose();
         _learner.Save();
+        _memory.Save();
     }
 
     private void ForgetFight()
@@ -110,7 +114,9 @@ public sealed class AIHintsBuilder : IDisposable
         _markers.Clear();
         _studied.Clear();
         _activeRaidwides.Clear();
+        _activePushes.Clear();
         _learner.Save();
+        _memory.Save();
     }
 
     private BossModule? _failedModule; // write its error to the log only once
@@ -137,6 +143,9 @@ public sealed class AIHintsBuilder : IDisposable
                 try
                 {
                     activeModule.CalculateAIHints(playerSlot, player, playerAssignment, hints, Obstacles);
+                    foreach (var component in activeModule.Components)
+                        if (component is Components.Knockback knockback)
+                            hints.Knockbacks.AddRange(knockback.Threats(playerSlot, player));
                 }
                 catch (Exception ex)
                 {
@@ -257,6 +266,8 @@ public sealed class AIHintsBuilder : IDisposable
         if (_survival.ReadMarkers)
             AddMarkers(hints, player);
 
+        AddPushes(hints, player);
+
         if (_activeRaidwides.Count > 0)
         {
             var everyone = BitMask.Build([.. _ws.Party.WithSlot(excludeAlliance: true).Select(member => member.Item1)]);
@@ -368,6 +379,27 @@ public sealed class AIHintsBuilder : IDisposable
         }
     }
 
+    // stand so that the push ends somewhere safe; only what is known to be dangerous counts, because without a module nobody knows where the arena ends
+    private void AddPushes(AIHints hints, Actor player)
+    {
+        if (!_survival.LearnAttacks || _activePushes.Count == 0)
+            return;
+        var known = hints.ForbiddenZones.ToArray();
+        foreach (var (caster, push, shape, singleTarget) in _activePushes.Values)
+        {
+            if (caster.IsAlly || caster.CastInfo is not { } cast || singleTarget && cast.TargetID != player.InstanceID || SurvivalGuard.IsImmune(player))
+                continue;
+            var at = _ws.FutureTime(cast.RemainingTime);
+            var (origin, rotation) = (cast.LocXZ, cast.Rotation);
+            var dangers = known.Where(z => z.activation > at.AddSeconds(-0.5f) && z.activation < at.AddSeconds(3) || z.activation <= _ws.CurrentTime).Where(z => z.tag != caster.InstanceID).Select(z => z.shape).ToArray();
+            var ends = AttackMemory.BadStarts(push, shape, origin, rotation, dangers);
+            if (dangers.Length > 0)
+                hints.AddForbiddenZone(ends, at);
+            if (shape?.Check(player.Position, origin, rotation) != false)
+                hints.Knockbacks.Add((at, dangers.Length > 0 && ends.Check(player.Position)));
+        }
+    }
+
     private bool IsValidEnemy(Actor actor) => actor is { Type: ActorType.Enemy or ActorType.Helper, IsAlly: false };
 
     private void OnCastStarted(Actor actor)
@@ -377,6 +409,9 @@ public sealed class AIHintsBuilder : IDisposable
 
         if (Service.LuminaRow<Lumina.Excel.Sheets.Action>(actor.CastInfo!.Action.ID) is not { } data)
             return;
+
+        if (_memory.PushOf(data.RowId) is { } push && actor.CastInfo.IsSpell())
+            _activePushes[actor.InstanceID] = (actor, push, data.CastType is 2 or 5 && data.EffectRange >= RaidwideSize ? null : GuessShape(data, actor), data.CastType == 1);
 
         if (_hintConfig.OmenSetting == AIHintsConfig.OmenBehavior.OmenOnly && data.Omen.RowId == 0)
             return;
@@ -417,12 +452,16 @@ public sealed class AIHintsBuilder : IDisposable
         _activeGazes.Remove(actor.InstanceID);
         _telegraphed.Remove(actor.InstanceID);
         _activeRaidwides.Remove(actor.InstanceID);
+        _activePushes.Remove(actor.InstanceID);
     }
 
     private void OnCastEvent(Actor actor, ActorCastEvent ev)
     {
         if (!IsValidEnemy(actor) || !ev.IsSpell())
             return;
+
+        if (_survival.LearnAttacks)
+            Remember(ev);
 
         if (_survival.LearnShapes && _studied.Remove(actor.InstanceID, out var studied) && studied.Action == ev.Action)
         {
@@ -439,6 +478,26 @@ public sealed class AIHintsBuilder : IDisposable
             var origin = ev.MainTargetID == actor.InstanceID ? actor.Position : ev.TargetXZ;
             if (!onPlayer)
                 _steps.Observe(actor.InstanceID, ev.Action.ID, shape, origin, ev.Rotation, _ws.CurrentTime);
+        }
+    }
+
+    private void Remember(ActorCastEvent ev)
+    {
+        foreach (var target in ev.Targets)
+        {
+            if (_ws.Party.FindSlot(target.ID) < 0 || _ws.Actors.Find(target.ID) is not { } member)
+                continue;
+            var damage = 0;
+            foreach (var effect in target.Effects)
+            {
+                if (effect.AtSource)
+                    continue;
+                if (effect.Type is ActionEffectType.Damage or ActionEffectType.BlockedDamage or ActionEffectType.ParriedDamage)
+                    damage += effect.DamageHealValue;
+                else if (AttackMemory.Read(effect) is { } push)
+                    _memory.ObservePush(ev.Action.ID, push);
+            }
+            _memory.ObserveDamage(ev.Action.ID, member.Role == Role.Tank, damage, member.HPMP.MaxHP);
         }
     }
 

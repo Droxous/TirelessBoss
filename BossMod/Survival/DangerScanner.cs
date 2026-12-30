@@ -24,6 +24,7 @@ public readonly record struct DangerReport(DangerLevel Level)
     public bool Lingering { get; init; } // the area hurts all the time rather than once
 
     public bool Fleeing { get; init; } // the player is on the way out
+    public bool JustOut { get; init; } // past the edge, but only by a moment
     public bool TurningChangesCourse { get; init; } // the character runs where it faces, so facing the enemy means running back
 
     public bool InDanger => Level >= DangerLevel.Watch;
@@ -40,6 +41,14 @@ public sealed class DangerScanner
     private const float FarReach = 40;
     private const float SlowInterval = 0.1f;
     private const float SlowMilliseconds = 1;
+    private const float LookAhead = 10; // mechanics further away than this don't matter for where to go now
+    private const float SameWave = 0.75f; // zones this close together have to be avoided at the same time
+    private const int MaxWaves = 3;
+    private const int MaxFollowUps = 16; // looking ahead is the expensive part, so only do it for the best spots
+    private const float FollowUpMilliseconds = 2; // a few fights have areas that take very long to calculate
+    private const float FollowUpReach = 14;
+    private const float SameDirection = 0.95f; // cosine, about 18 degrees
+    private const float OtherDistance = 3;
     private const float SameHit = 1.5f; // zones that activate this soon after the first one count as the same mechanic
 
     public readonly record struct Request(WPos Position, float Speed, DateTime Now, float Rtt, float LeaveMargin, Actor? Target = null, float AttackRange = 0);
@@ -48,6 +57,7 @@ public sealed class DangerScanner
     private readonly List<Candidate> _candidates = [];
     private readonly List<Sdf> _blocking = [];
     private readonly List<(Sdf Shape, float Time)> _onTheWay = []; // zones that the player isn't in yet
+    private readonly List<(float Time, List<Sdf> Shapes)> _waves = []; // what comes after the first hit
     private ArenaGrid? _grid;
     private float _padding;
     private (DateTime At, DateTime HitAt, int NumZones, Candidate? Exit, bool Slow) _last;
@@ -216,6 +226,11 @@ public sealed class DangerScanner
         }
 
         // checking the way costs more than checking the spot, so start with the best and stop at the first good one
+        // with more mechanics on the way, a spot is only as good as the way it leaves for the next ones
+        CollectWaves(hints, req, timeToHit + horizon);
+        (Candidate Spot, float Score)? chosen = null;
+        var followUps = 0;
+        var started = Stopwatch.GetTimestamp();
         for (var attempts = 0; attempts < 24 && _candidates.Count > 0; ++attempts)
         {
             var best = 0;
@@ -223,11 +238,84 @@ public sealed class DangerScanner
                 if (_candidates[i].Score < _candidates[best].Score)
                     best = i;
             var c = _candidates[best];
+            if (chosen is { } known && c.Score >= known.Score)
+                break; // even without a way to go afterwards it wouldn't be better
             if (InArena(hints, c.Position) && !CrossesSomethingElse(hints, req, c.Position, speed))
-                return Refine(hints, req, c);
+            {
+                var later = FollowUp(hints, req, c.Position, timeToHit, speed);
+                if (chosen is not { } other || c.Score + later < other.Score)
+                    chosen = (c, c.Score + later);
+                if (later <= 0 || ++followUps >= MaxFollowUps || Stopwatch.GetElapsedTime(started).TotalMilliseconds > FollowUpMilliseconds)
+                    break;
+                // the neighbours have the same problem, so look in another direction or at a different distance
+                var (here, way) = (req.Position, c.Position - req.Position);
+                _candidates.RemoveAll(o => Math.Abs(o.Distance - c.Distance) < OtherDistance && (o.Position - here).Dot(way) > SameDirection * o.Distance * c.Distance);
+            }
 
             // its neighbours most likely have the same problem
             _candidates.RemoveAll(o => (o.Position - c.Position).LengthSq() < 1);
+        }
+        if (chosen is not { } result)
+            return null;
+        var refined = Refine(hints, req, result.Spot);
+        // right at the edge the next mechanic may be harder to get out of
+        return _waves.Count > 0 && refined.Score + FollowUp(hints, req, refined.Position, timeToHit, speed) > result.Score + 0.01f ? result.Spot : refined;
+    }
+
+    private void CollectWaves(AIHints hints, in Request req, float from)
+    {
+        _waves.Clear();
+        foreach (var (shape, activation, _) in hints.ForbiddenZones) // sorted by time
+        {
+            var time = SecondsToLeave(activation, req.Now, req.Rtt);
+            if (time <= from || time > from + LookAhead)
+                continue;
+            if (_waves.Count == 0 || time > _waves[^1].Time + SameWave)
+            {
+                if (_waves.Count == MaxWaves)
+                    break;
+                _waves.Add((time, []));
+            }
+            _waves[^1].Shapes.Add(shape);
+        }
+    }
+
+    // how bad it is to stand there when the mechanics after this one come, in seconds like the score
+    private float FollowUp(AIHints hints, in Request req, WPos spot, float timeToHit, float speed)
+    {
+        var cushion = NavigationDecision.CushionFromRTT(req.Rtt);
+        var free = timeToHit + cushion; // from then on the player can leave the spot
+        var cost = 0f;
+        foreach (var (time, shapes) in _waves)
+        {
+            if (!shapes.Any(s => s.Distance(spot) < _padding))
+                continue;
+            if (ClosestClear(hints, spot, shapes) is not { } next)
+                return cost + 10 * FollowUpReach / speed;
+            var walk = (next - spot).Length() / speed;
+            // walking there is a nuisance, not making it in time is a hit
+            cost += 0.5f * walk + 10 * Math.Max(0, walk - (time - free));
+            spot = next;
+            free = time + cushion;
+        }
+        return cost;
+    }
+
+    private WPos? ClosestClear(AIHints hints, WPos from, List<Sdf> shapes)
+    {
+        for (var distance = 1f; distance <= FollowUpReach; distance += 1)
+        {
+            for (var i = 0; i < 16; i += VFloat.Count)
+            {
+                var angle = VV.CreateSequence(i * MathF.Tau / 16, MathF.Tau / 16);
+                var points = new WVec(from) + new WVec(VV.Sin(angle), VV.Cos(angle)) * distance;
+                var hit = VBool.Zero;
+                foreach (var shape in shapes)
+                    hit |= shape.Distance(points) < _padding;
+                for (var j = 0; j < VFloat.Count; ++j)
+                    if (hit[j] == 0 && new WPos(points.X[j], points.Z[j]) is var p && InArena(hints, p))
+                        return p;
+            }
         }
         return null;
     }

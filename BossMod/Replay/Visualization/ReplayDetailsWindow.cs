@@ -37,6 +37,7 @@ class ReplayDetailsWindow : UIWindow
     private BossModule.DebugOptions _moduleDebug = new();
     private UIWindow? _modulePopout;
     private GenericDrawModule? _debugModule;
+    private Survival.DangerScanner _scanner = new();
     private readonly EventSubscriptions _subscriptions;
     bool _drawPaused;
 
@@ -342,6 +343,15 @@ class ReplayDetailsWindow : UIWindow
                 module.Arena.AddCircle(movementDest, 0.5f, 0x80ff00ff);
             }
 
+            // where the plugin would have gone
+            var danger = _scanner.Scan(Hints, new(pc.Position, Math.Max(1, module.WorldState.Client.MoveSpeed), module.WorldState.CurrentTime, module.WorldState.Network.LastRTT, Service.Config.Get<Survival.SurvivalConfig>().StepOutMargin));
+            if (danger is { InDanger: true, Exit: { } exit })
+            {
+                module.Arena.AddLine(pc.Position, exit, ArenaColor.Safe, 2);
+                module.Arena.AddCircle(exit, 0.5f, ArenaColor.Safe, 2);
+                ImGui.TextUnformatted($"Safe spot {danger.ExitDistance:f1} yalms away, {Math.Max(0, danger.Slack):f1} seconds left to start walking");
+            }
+
             var movement = module.CalculateMovementHintsForRaidMember(_povSlot, pc);
             foreach (var (from, to, col) in movement)
             {
@@ -606,6 +616,7 @@ class ReplayDetailsWindow : UIWindow
             _modulePopout = null;
             _debugModule?.Dispose();
             _debugModule = null;
+            _scanner = new(); // it remembers the last frame, which is in the future now
         }
         Player.AdvanceTo(t, UpdateWorld);
         Bmm.DrawnModule?.DebugOpts = _moduleDebug;

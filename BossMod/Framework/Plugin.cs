@@ -83,7 +83,10 @@ public class Plugin(IDalamudPluginInterface dalamud) : HostedPlugin(dalamud)
         containerBuilder.RegisterType<AIHints>().InstancePerLifetimeScope();
         containerBuilder.RegisterSingletonSelf<Survival.SurvivalGuard>();
         containerBuilder.RegisterSingletonSelf<Survival.DeathRecap>();
-        containerBuilder.Register(ctx => new Survival.ShapeLearner(new(Path.Join(ctx.ResolveKeyed<DirectoryInfo>(Keys.ConfigDirectory).FullName, "learned-shapes.json")))).SingleInstance();
+        containerBuilder.Register(ctx => new Survival.ShapeLearner(StorageFile(ctx, "learned-shapes.json"))).SingleInstance();
+        containerBuilder.Register(ctx => new Survival.AttackMemory(StorageFile(ctx, "learned-attacks.json"))).SingleInstance();
+        containerBuilder.Register(ctx => new Survival.Tuning(ctx.Resolve<WorldState>(), ctx.Resolve<AIHints>(), ctx.Resolve<ConfigRoot>(), StorageFile(ctx, "timing.json"))).SingleInstance();
+        containerBuilder.Register(ctx => new Survival.DeathClips(ctx.Resolve<WorldState>(), ctx.Resolve<ConfigRoot>(), new(Path.Join(ctx.ResolveKeyed<DirectoryInfo>(Keys.ReplayDirectory).FullName, "deaths")))).SingleInstance();
         containerBuilder.RegisterType<ConfigUI>().InstancePerLifetimeScope().WithAttributeFiltering();
 
         containerBuilder.RegisterSingletonSelfAndInterfaces<DtrService>();
@@ -116,6 +119,8 @@ public class Plugin(IDalamudPluginInterface dalamud) : HostedPlugin(dalamud)
         });
     }
     public override void ConfigureServices(IServiceCollection serviceCollection) { }
+
+    private static FileInfo StorageFile(IComponentContext ctx, string name) => new(Path.Join(ctx.ResolveKeyed<DirectoryInfo>(Keys.ConfigDirectory).FullName, name));
 
     public static string GetStorageDir() => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TirelessBoss");
 

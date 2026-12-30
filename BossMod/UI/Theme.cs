@@ -41,6 +41,7 @@ public static class Theme
     private static IFontHandle? _text;
     private static IFontHandle? _strong;
     private static IFontHandle? _title;
+    private static IFontHandle? _large;
 
     public static ThemeConfig Config { get; } = Service.Config.Get<ThemeConfig>();
     public static Accent Current => AccentOf(Config.Accent);
@@ -56,6 +57,7 @@ public static class Theme
         _text = Load(atlas, "BarlowSemiCondensed-Medium.ttf", 18);
         _strong = Load(atlas, "BarlowSemiCondensed-SemiBold.ttf", 18);
         _title = Load(atlas, "BarlowSemiCondensed-SemiBold.ttf", 28);
+        _large = Load(atlas, "BarlowSemiCondensed-SemiBold.ttf", 44, false); // only for our own words
     }
 
     public static void DisposeFonts()
@@ -63,20 +65,24 @@ public static class Theme
         _text?.Dispose();
         _strong?.Dispose();
         _title?.Dispose();
-        _text = _strong = _title = null;
+        _large?.Dispose();
+        _text = _strong = _title = _large = null;
     }
 
-    private static IFontHandle Load(IFontAtlas atlas, string file, float size)
+    private static IFontHandle Load(IFontAtlas atlas, string file, float size, bool allLetters = true)
     {
         var data = ReadFont(file);
         return atlas.NewDelegateFontHandle(build => build.OnPreBuild(toolkit =>
         {
             var config = new SafeFontConfig { SizePx = size };
             var font = toolkit.AddFontFromMemory(data, config, file);
-            // Barlow only has Latin letters; names from the game can have others
-            config.MergeFont = font;
-            toolkit.AddDalamudAssetFont(Dalamud.DalamudAsset.NotoSansCjkMedium, config);
-            toolkit.AttachExtraGlyphsForDalamudLanguage(config);
+            if (allLetters)
+            {
+                // Barlow only has Latin letters; names from the game can have others
+                config.MergeFont = font;
+                toolkit.AddDalamudAssetFont(Dalamud.DalamudAsset.NotoSansCjkMedium, config);
+                toolkit.AttachExtraGlyphsForDalamudLanguage(config);
+            }
             toolkit.Font = font;
         }));
     }
@@ -93,6 +99,7 @@ public static class Theme
     public static IDisposable? TextFont() => Use(_text);
     public static IDisposable? StrongFont() => Use(_strong);
     public static IDisposable? TitleFont() => Use(_title);
+    public static IDisposable? LargeFont() => Use(_large);
 
     public readonly struct Scope(int colors, int styles) : IDisposable
     {

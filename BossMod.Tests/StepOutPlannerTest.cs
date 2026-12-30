@@ -9,7 +9,7 @@ public sealed class StepOutPlannerTest
     private const float Frame = 0.02f;
 
     // plays a fight frame by frame: a melee job stands at the boss, a circle around the boss goes off
-    private static (WPos End, bool Hit, float Attacking, float Furthest) Play(float castTime, float radius, float duration, Func<float, bool>? playerMoves = null, bool stepBackIn = true)
+    private static (WPos End, bool Hit, float Attacking, float Furthest) Play(float castTime, float radius, float duration, Func<float, bool>? playerMoves = null, bool stepBackIn = true, Positional side = Positional.Any)
     {
         var boss = World.Boss(0, 0, 3);
         var player = World.Player(Class.DRG, 5, 0);
@@ -28,7 +28,7 @@ public sealed class StepOutPlannerTest
             else if (t - Frame < castTime)
                 hit = position.InCircle(default, radius);
             var danger = scanner.Scan(hints, new(position, Speed, now, 0.05f, 0.3f, boss, range));
-            var walkTo = planner.Update(new(now, position, Speed, 0.05f, danger, playerMoves?.Invoke(t) ?? false, true, boss, range, stepBackIn), hints);
+            var walkTo = planner.Update(new(now, position, Speed, 0.05f, danger, playerMoves?.Invoke(t) ?? false, true, boss, range, stepBackIn, side), hints);
             if (walkTo is { } destination && (destination - position).Length() is > 0.05f and var left)
                 position += Math.Min(Speed * Frame, left) * (destination - position).Normalized();
             var distance = (position - boss.Position).Length();
@@ -46,6 +46,19 @@ public sealed class StepOutPlannerTest
         Assert.IsFalse(hit);
         Assert.IsTrue(furthest is > 10 and < 11, $"went out to {furthest}");
         Assert.IsTrue((end - default(WPos)).Length() <= 6.5f, $"ended at {end}");
+        Assert.IsTrue(attacking > 7, $"in reach for {attacking} of 10 seconds");
+    }
+
+    [TestMethod]
+    public void Comes_back_to_the_side_the_next_attack_needs()
+    {
+        // the boss looks along Z and the player stands on its flank
+        var (flank, _, _, _) = Play(5, 10, 10, side: Positional.Flank);
+        Assert.IsTrue(StepOutPlanner.IsAt(World.Boss(), flank, Positional.Flank) && MathF.Abs(flank.Z) < 3, $"already right, but went to {flank}");
+        var (rear, hit, attacking, _) = Play(5, 10, 10, side: Positional.Rear);
+        Assert.IsFalse(hit);
+        Assert.IsTrue(rear.Z < -MathF.Abs(rear.X), $"ended at {rear}");
+        Assert.IsTrue((rear - default(WPos)).Length() <= 6.5f, $"ended at {rear}");
         Assert.IsTrue(attacking > 7, $"in reach for {attacking} of 10 seconds");
     }
 

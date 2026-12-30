@@ -133,6 +133,20 @@ public sealed class ReplayManager(ILifetimeScope parentScope, IFileDialogManager
         DrawEntriesOperations();
     }
 
+    // opens the replay at the given time, or moves the window there if it is open already
+    public void Open(string path, DateTime time)
+    {
+        if (_replayEntries.Find(e => !e.Disposed && e.Path == path) is not { } entry)
+        {
+            _replayEntries.Add(new(path, true, time));
+            return;
+        }
+        if (!entry.Replay.IsCompletedSuccessfully || entry.Replay.Result.Ops.Count == 0)
+            return;
+        entry.Show(parentScope);
+        entry.Window!.CurrentTime = time;
+    }
+
     public void UnloadPaths(IEnumerable<string> paths)
     {
         var set = paths.ToHashSet(StringComparer.OrdinalIgnoreCase);

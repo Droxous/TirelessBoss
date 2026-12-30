@@ -14,12 +14,16 @@ Please report problems here, not to the makers of Boss Mod.
 
 All of this works on every job, whether you play yourself or let a rotation do it.
 
-- **It never turns you back into a mechanic.** While you leave one, everything that would turn you to the boss, root you or take too long to cast waits. Weak ranged attacks of melee jobs and tanks, like Piercing Talon, always wait until you are out. Buffs, defensive skills and heals go on.
-- **It goes just outside the circle.** It attacks until the last moment that is still safe, walks to the nearest safe spot that is close to your target, and goes back in when it is over. Melee jobs and tanks wait at the edge. It never moves you while you steer yourself.
-- **It gets you out when walking is too slow.** Sprint and the movement skills of your job, but only if they land in a safe spot. If the hit can't be avoided, it uses a defensive skill.
+- **It never turns you back into a mechanic.** While you leave one, everything that would turn you to the boss, root you or take too long to cast waits. Weak ranged attacks of melee jobs and tanks, like Piercing Talon, wait until you are out, and also if you are back in reach within about a second. Buffs, defensive skills and heals go on.
+- **It goes just outside the circle.** It attacks until the last moment that is still safe, walks to the nearest safe spot that is close to your target, and goes back in when it is over, to the flank or rear if your next attack needs it. If more mechanics follow, it picks a spot that you can leave in time for those as well. It never moves you while you steer yourself.
+- **It gets you out when walking is too slow.** Sprint and the movement skills of your job, but only if they land in a safe spot. If the hit can't be avoided, it uses a defensive skill that fits how hard the attack hit before. Right before a knockback into danger it uses Arm's Length or Surecast.
 - **It detects more in fights without a module.** It knows the real width of over 2,000 cones and the safe middle of over 700 rings, collected from supported fights, and learns the rest by watching who gets hit. It predicts attacks that advance in steps and reads spread, stack and tankbuster markers.
 - **It avoids what a module doesn't know.** New attacks with a visible indicator are avoided in supported fights too.
-- **It tells you what killed you.** The death recap shows the last hits, how long the area had been marked, how far safety was and what would have helped.
+- **It tells you what killed you.** The death recap shows the last hits, how long the area had been marked, how far safety was and what would have helped. Every death can be watched again on the radar, with the safe spot marked.
+- **It learns your timing.** It compares when attacks were expected with when they really hit you, and suggests how early to leave with your connection.
+- **It warns you if you walk yourself.** Large text like "Move left, 1.5 s" and a sound with its own volume, only for hits that hurt.
+- **It adapts to the content.** Strict in savage, extreme and ultimate, relaxed in old duties without level sync. You can change that for each kind.
+- **What it learned can be shared.** One button copies it as text, another adds the text of a friend. Nothing is sent by itself.
 - **It has its own window.** The coming mechanics are on a line at the top, next to a button that stops everything. A small status window shows how much time is left, which way to go and which attack is on hold.
 
 ## Installation
@@ -27,9 +31,8 @@ All of this works on every job, whether you play yourself or let a rotation do i
 1. Type `/xlsettings` in the game and open the **Experimental** tab.
 2. Under **Custom Plugin Repositories**, add this address, click **+**, then save:
    `https://github.com/Droxous/TirelessBoss/releases/latest/download/repo.json`
+   If you already use the address of Aethervault, you don't need this one.
 3. Type `/xlplugins`, disable **Boss Mod**, then search for **Tireless Boss** and install it.
-
-The address works as soon as the first release is out.
 
 Don't run it together with Boss Mod or BossModReborn: both would press buttons and move the character. If one of them is running, Tireless Boss says so in its window. On the first start it copies your settings, presets and plans from Boss Mod. The settings of Boss Mod stay as they are.
 

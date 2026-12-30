@@ -44,33 +44,86 @@ public static class EscapeTools
         [Class.PCT] = [T(PCT.AID.Smudge, Kind.Forward, 15)],
     };
 
-    // short defensive skills for hits that can't be avoided any more; invulnerabilities are left for the player to decide
-    public static readonly Dictionary<Class, ActionID[]> Mitigation = new()
+    public enum Size
     {
-        [Class.GLA] = [A(ClassShared.AID.Rampart)],
-        [Class.PLD] = [A(PLD.AID.HolySheltron), A(PLD.AID.Sheltron), A(ClassShared.AID.Rampart)],
-        [Class.MRD] = [A(ClassShared.AID.Rampart)],
-        [Class.WAR] = [A(WAR.AID.Bloodwhetting), A(WAR.AID.RawIntuition), A(ClassShared.AID.Rampart)],
-        [Class.DRK] = [A(DRK.AID.TheBlackestNight), A(DRK.AID.Oblation), A(ClassShared.AID.Rampart)],
-        [Class.GNB] = [A(GNB.AID.HeartOfCorundum), A(GNB.AID.HeartOfStone), A(ClassShared.AID.Rampart)],
-        [Class.WHM] = [A(WHM.AID.DivineBenison), A(WHM.AID.Aquaveil)],
-        [Class.AST] = [A(AST.AID.CelestialIntersection)],
-        [Class.SGE] = [A(SGE.AID.Haima)],
-        [Class.MNK] = [A(MNK.AID.RiddleOfEarth)],
-        [Class.NIN] = [A(NIN.AID.ShadeShift)],
-        [Class.ROG] = [A(NIN.AID.ShadeShift)],
-        [Class.SAM] = [A(SAM.AID.Tengentsu), A(SAM.AID.ThirdEye)],
-        [Class.RPR] = [A(RPR.AID.ArcaneCrest)],
-        [Class.BRD] = [A(BRD.AID.Troubadour)],
-        [Class.MCH] = [A(MCH.AID.Tactician)],
-        [Class.DNC] = [A(DNC.AID.ShieldSamba)],
-        [Class.THM] = [A(BLM.AID.Manaward)],
-        [Class.BLM] = [A(BLM.AID.Manaward)],
-        [Class.SMN] = [A(SMN.AID.RadiantAegis)],
-        [Class.ACN] = [A(SMN.AID.RadiantAegis)],
-        [Class.RDM] = [A(RDM.AID.MagickBarrier)],
-        [Class.PCT] = [A(PCT.AID.TemperaCoat)],
+        Small, // short cooldown, fine for every hit
+        Medium,
+        Big, // for hits that would kill otherwise
+    }
+
+    public enum On
+    {
+        Self,
+        Enemy, // makes the enemy weaker
+        Ground, // where we stand
+        Heal, // gives health back, so it only helps if some is missing
+    }
+
+    public readonly record struct Defense(ActionID Action, Size Size, On On = On.Self);
+
+    private static Defense D<AID>(AID aid, Size size, On on = On.Self) where AID : Enum => new(ActionID.MakeSpell(aid), size, on);
+
+    private static readonly Defense _rampart = D(ClassShared.AID.Rampart, Size.Medium);
+    private static readonly Defense _reprisal = D(ClassShared.AID.Reprisal, Size.Medium);
+    private static readonly Defense _feint = D(ClassShared.AID.Feint, Size.Medium, On.Enemy);
+    private static readonly Defense _addle = D(ClassShared.AID.Addle, Size.Medium, On.Enemy);
+    private static readonly Defense _secondWind = D(ClassShared.AID.SecondWind, Size.Medium, On.Heal);
+
+    // for hits that can't be avoided any more; invulnerabilities are left for the player to decide
+    public static readonly Dictionary<Class, Defense[]> Defenses = new()
+    {
+        [Class.GLA] = [D(PLD.AID.Sheltron, Size.Small), _rampart, _reprisal, D(PLD.AID.Sentinel, Size.Big)],
+        [Class.PLD] = [D(PLD.AID.HolySheltron, Size.Small), D(PLD.AID.Sheltron, Size.Small), _rampart, D(PLD.AID.Bulwark, Size.Medium), _reprisal, D(PLD.AID.Guardian, Size.Big), D(PLD.AID.Sentinel, Size.Big)],
+        [Class.MRD] = [_rampart, _reprisal, D(WAR.AID.Vengeance, Size.Big)],
+        [Class.WAR] = [D(WAR.AID.Bloodwhetting, Size.Small), D(WAR.AID.RawIntuition, Size.Small), _rampart, _reprisal, D(WAR.AID.Damnation, Size.Big), D(WAR.AID.Vengeance, Size.Big)],
+        [Class.DRK] = [D(DRK.AID.TheBlackestNight, Size.Small), D(DRK.AID.Oblation, Size.Small), _rampart, _reprisal, D(DRK.AID.ShadowedVigil, Size.Big), D(DRK.AID.ShadowWall, Size.Big)],
+        [Class.GNB] = [D(GNB.AID.HeartOfCorundum, Size.Small), D(GNB.AID.HeartOfStone, Size.Small), _rampart, D(GNB.AID.Camouflage, Size.Medium), _reprisal, D(GNB.AID.GreatNebula, Size.Big), D(GNB.AID.Nebula, Size.Big)],
+        [Class.WHM] = [D(WHM.AID.DivineBenison, Size.Small), D(WHM.AID.Aquaveil, Size.Small), D(WHM.AID.Temperance, Size.Big)],
+        [Class.SCH] = [D(SCH.AID.Protraction, Size.Small), D(SCH.AID.SacredSoil, Size.Small, On.Ground), D(SCH.AID.FeyIllumination, Size.Medium)],
+        [Class.AST] = [D(AST.AID.CelestialIntersection, Size.Small), D(AST.AID.Exaltation, Size.Small)],
+        [Class.SGE] = [D(SGE.AID.Kerachole, Size.Small), D(SGE.AID.Taurochole, Size.Small), D(SGE.AID.Haima, Size.Medium), D(SGE.AID.Panhaima, Size.Big)],
+        [Class.PGL] = [_feint, _secondWind],
+        [Class.MNK] = [D(MNK.AID.RiddleOfEarth, Size.Small), _feint, _secondWind],
+        [Class.LNC] = [_feint, _secondWind],
+        [Class.DRG] = [_feint, _secondWind],
+        [Class.ROG] = [D(NIN.AID.ShadeShift, Size.Medium), _feint, _secondWind],
+        [Class.NIN] = [D(NIN.AID.ShadeShift, Size.Medium), _feint, _secondWind],
+        [Class.SAM] = [D(SAM.AID.Tengentsu, Size.Small), D(SAM.AID.ThirdEye, Size.Small), _feint, _secondWind],
+        [Class.RPR] = [D(RPR.AID.ArcaneCrest, Size.Small), _feint, _secondWind],
+        [Class.VPR] = [_feint, _secondWind],
+        [Class.ARC] = [_secondWind],
+        [Class.BRD] = [D(BRD.AID.Troubadour, Size.Medium), _secondWind],
+        [Class.MCH] = [D(MCH.AID.Tactician, Size.Medium), _secondWind],
+        [Class.DNC] = [D(DNC.AID.ShieldSamba, Size.Medium), _secondWind],
+        [Class.THM] = [D(BLM.AID.Manaward, Size.Medium), _addle],
+        [Class.BLM] = [D(BLM.AID.Manaward, Size.Medium), _addle],
+        [Class.ACN] = [D(SMN.AID.RadiantAegis, Size.Small), _addle],
+        [Class.SMN] = [D(SMN.AID.RadiantAegis, Size.Small), _addle],
+        [Class.RDM] = [D(RDM.AID.MagickBarrier, Size.Medium), _addle],
+        [Class.PCT] = [D(PCT.AID.TemperaCoat, Size.Medium), _addle],
     };
+
+    private const float Harmless = 0.1f; // hits below this share of the full health aren't worth a cooldown
+    private const float Heavy = 0.4f;
+    private const float WorthHealing = 0.75f;
+
+    // which defenses fit a hit, best first; expected is the share of the full health it takes, null if unknown, and left is the share that is left
+    public static IEnumerable<Defense> Choose(Class job, float? expected, float left)
+    {
+        if (!Defenses.TryGetValue(job, out var all) || expected < Harmless && expected < left * 0.9f)
+            return [];
+        var fitting = all.Where(d => d.On != On.Heal || left < WorthHealing);
+        if (expected >= left * 0.9f)
+            return fitting.OrderByDescending(d => d.Size); // it would kill
+        return expected switch
+        {
+            null => fitting.Where(d => d.Size < Size.Big),
+            >= Heavy => fitting.Where(d => d.Size < Size.Big).OrderByDescending(d => d.Size),
+            _ => fitting.Where(d => d.Size == Size.Small)
+        };
+    }
+
+    public static ActionID AntiKnockback(Class job) => job.GetClassCategory() is ClassCategory.Tank or ClassCategory.Melee or ClassCategory.PhysRanged ? A(ClassShared.AID.ArmsLength) : A(ClassShared.AID.Surecast);
 
     // where the tool would put us, and how to use it for that; null if it doesn't lead anywhere safe
     public static Use? Aim(Tool tool, Actor player, AIHints hints, IEnumerable<Actor> party, WPos exit, DateTime safeUntil)
