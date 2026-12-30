@@ -32,6 +32,15 @@ internal sealed class AutoBitmapService(
     private static readonly TimeSpan RequestInterval = TimeSpan.FromSeconds(2);
     private DateTime nextRequest;
 
+    // the plugin that makes the maps may be updated or reloaded right now
+    private static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(30);
+
+    // a fight in the open world stays close to where it begins, and a small map is ready much sooner
+    private const float FullRadius = 2048;
+    private const float FightRadius = 80;
+    private const float Nearby = 30;
+    private const float Slope = 0.3f; // more than that in one frame is a fall
+
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         framework.Update += Update;
@@ -59,7 +68,9 @@ internal sealed class AutoBitmapService(
 
         // scorched earth approach: if player is moving vertically, assume we can't trust their position
         // this covers jumping and clientpaths, as well as some annoying edge cases that don't show up anywhere else: walking off the boat in ihuykatumu (during which IsJumping() returns false), walking off of any wall-less arena (which puts you into condition 47, not Jumping), etc
-        if (player.PosRot.Y != player.PrevPosRot.Y)
+        // Tireless Navigation checks itself whether there is ground at this height, so a slope is no problem there
+        var tireless = obstacles.UsesTirelessNavigation;
+        if (tireless ? Math.Abs(player.PosRot.Y - player.PrevPosRot.Y) > Slope : player.PosRot.Y != player.PrevPosRot.Y)
             return;
 
         // try to do nothing if player is in any state that isn't "standing on the ground"
@@ -71,13 +82,7 @@ internal sealed class AutoBitmapService(
         var (entry, data) = obstacles.Find(player.PosRot.XYZ());
         if (entry != null && data != null)
         {
-            var poff = ((player.Position - entry.Origin) / data.PixelSize).Floor();
-            var px = (int)poff.X;
-            var py = (int)poff.Z;
-
-            var playerDeepInObstacle = px >= 0 && py >= 0 && px < data.Width && py < data.Height && data[px, py] && (px == 0 || data[px - 1, py]) && (py == 0 || data[px, py - 1]) && (px == (data.Width - 1) || data[px + 1, py]) && (py == (data.Height - 1) || data[px, py + 1]);
-
-            if (playerDeepInObstacle)
+            if (ObstacleMapManager.IsDeepInWall(entry, data, player.PosRot.XYZ()))
                 // we are probably standing on an isolated landmass that is within the current map's bounding box
                 // we should try to generate a new map from player's current position and make it higher priority (assumption is that this area has a smaller bounding box)
                 insertAtFront = true;
@@ -87,10 +92,12 @@ internal sealed class AutoBitmapService(
         }
 
         // these maps are smaller, so in the open world there would be hundreds of them; there one for the running fight is enough
-        var keep = world.CurrentCFCID != 0 || !obstacles.UsesTirelessNavigation;
-        if (obstacles.UsesTirelessNavigation)
+        var keep = world.CurrentCFCID != 0 || !tireless;
+        if (DateTime.UtcNow < nextRequest)
+            return;
+        if (tireless)
         {
-            if (!keep && !player.InCombat || DateTime.UtcNow < nextRequest || obstacles.IsOffGround(player.PosRot.XYZ()))
+            if (obstacles.IsOffGround(player.PosRot.XYZ()) || !keep && !player.InCombat && !IsFightNear(player))
                 return;
             nextRequest = DateTime.UtcNow + RequestInterval;
         }
@@ -101,7 +108,14 @@ internal sealed class AutoBitmapService(
 
         try
         {
-            obstacles.GenerateMap(player.PosRot.XYZ(), 2048, keep, insertAtFront);
+            obstacles.GenerateMap(player.PosRot.XYZ(), keep ? FullRadius : FightRadius, keep, insertAtFront);
+        }
+        catch (Exception ex) when (tireless)
+        {
+            if (LastException == null)
+                logger.Warning(ex, "Unable to make an obstacle map, trying again soon");
+            LastException = ex;
+            nextRequest = DateTime.UtcNow + RetryInterval;
         }
         catch (Exception ex)
         {
@@ -110,6 +124,10 @@ internal sealed class AutoBitmapService(
             LastException = ex;
         }
     }
+
+    // the map should be there when the first attack comes
+    private bool IsFightNear(Actor player)
+        => world.Actors.Find(player.TargetID) is { IsAlly: false, IsDead: false, IsTargetable: true, Type: ActorType.Enemy } target && (target.Position - player.Position).LengthSq() < Nearby * Nearby;
 
     private bool IsReadyForVnavmesh(Actor player)
     {
@@ -120,9 +138,10 @@ internal sealed class AutoBitmapService(
         }
         catch (IpcNotReadyError ex)
         {
-            logger.Warning(ex, "vnav is not loaded, pausing");
-            Paused = true;
+            if (LastException == null)
+                logger.Warning(ex, "vnav is not loaded, asking again now and then");
             LastException = ex;
+            nextRequest = DateTime.UtcNow + RetryInterval;
             return false;
         }
 
@@ -143,5 +162,7 @@ internal sealed class AutoBitmapService(
     private void ZoneInit(ZoneInitEventArgs obj)
     {
         Paused = false;
+        LastException = null;
+        nextRequest = default;
     }
 }

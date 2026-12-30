@@ -128,6 +128,44 @@ internal sealed class TickService(
         var tsStart = DateTime.Now;
         var moveImminent = movementOverride.IsMoveRequested() && (!amex.Config.PreventMovingWhileCasting || movementOverride.IsForceUnblocked());
 
+        // an error here must not leave the character running in its last direction
+        var worked = Try(() => Think(moveImminent));
+
+        var uiHidden = _uiConfig.HideWithGameUi && (gameGui.GameUiHidden || condition.Any(ConditionFlag.OccupiedInCutSceneEvent, ConditionFlag.WatchingCutscene78, ConditionFlag.WatchingCutscene));
+        if (!uiHidden)
+        {
+            using var style = Theme.Config.AllWindows ? Theme.Push() : default;
+            Service.WindowSystem.Draw();
+            fileDialogManager.Draw();
+        }
+
+        if (!worked)
+            hintsGlobal.Clear();
+        Try(hintExecutor.Execute);
+
+        _prevUpdateTime = DateTime.Now - tsStart;
+    }
+
+    private DateTime _nextError;
+
+    private bool Try(Action action)
+    {
+        try
+        {
+            action();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            if (DateTime.Now > _nextError)
+                logger.Error(ex, "Something went wrong in this frame");
+            _nextError = DateTime.Now.AddSeconds(10);
+            return false;
+        }
+    }
+
+    private void Think(bool moveImminent)
+    {
         camera.Update();
         wsSync.Update(_prevUpdateTime);
         bossmod.Update();
@@ -144,18 +182,6 @@ internal sealed class TickService(
         _wndHud.Track();
         _wndWarning.Track();
         wsSync.UpdateReplayState(rotation, movementOverride, hintsGlobal);
-
-        var uiHidden = _uiConfig.HideWithGameUi && (gameGui.GameUiHidden || condition.Any(ConditionFlag.OccupiedInCutSceneEvent, ConditionFlag.WatchingCutscene78, ConditionFlag.WatchingCutscene));
-        if (!uiHidden)
-        {
-            using var style = Theme.Config.AllWindows ? Theme.Push() : default;
-            Service.WindowSystem.Draw();
-            fileDialogManager.Draw();
-        }
-
-        hintExecutor.Execute();
-
-        _prevUpdateTime = DateTime.Now - tsStart;
     }
 
     void OnConditionChanged(ConditionFlag flag, bool value)

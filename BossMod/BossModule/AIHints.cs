@@ -145,6 +145,9 @@ public sealed class AIHints
     // other parts of the code can return small (e.g. 0.01) values to slightly (de)prioritize some positions, or large (e.g. 1000) values to effectively soft-override target position (but still utilize pathfinding)
     public GoalList GoalZones = [];
 
+    // what lies beyond the obstacle map
+    public Edges PathfindMapEdges;
+
     public class GoalList : List<(GoalFn, string[])>
     {
         public void AddSimple(PointTest fun, float value) => AddSimple(fun.Call, value);
@@ -267,6 +270,7 @@ public sealed class AIHints
         InteractWithTarget = null;
         ForbiddenZones.Clear();
         GoalZones.Clear();
+        PathfindMapEdges = default;
         Voidzones.Clear();
         TemporaryObstacles.Clear();
         Portals.Clear();
@@ -363,6 +367,13 @@ public sealed class AIHints
         LethalHits.SortBy(e => e.At);
     }
 
+    // whether the obstacle map ends on a side because nobody can walk on there, and not because it was cut off
+    public record struct Edges(bool Left, bool Right, bool Top, bool Bottom)
+    {
+        public readonly bool Any => Left || Right || Top || Bottom;
+        public readonly bool IsBeyond(int x, int y, Bitmap map) => Left && x < 0 || Right && x >= map.Width || Top && y < 0 || Bottom && y >= map.Height;
+    }
+
     public void InitPathfindMap(Pathfinding.Map map)
     {
         PathfindMapBounds.PathfindMap(map, PathfindMapCenter);
@@ -381,6 +392,11 @@ public sealed class AIHints
                 for (var x = r.Left; x < r.Right; ++x)
                     if (PathfindMapObstacles.Bitmap[x, y])
                         map.PixelMaxG[(y + offY) * map.Width + x + offX] = -900;
+            if (PathfindMapEdges.Any)
+                for (var y = 0; y < map.Height; ++y)
+                    for (var x = 0; x < map.Width; ++x)
+                        if (PathfindMapEdges.IsBeyond(x - offX, y - offY, PathfindMapObstacles.Bitmap))
+                            map.PixelMaxG[y * map.Width + x] = -900;
         }
     }
 

@@ -131,6 +131,7 @@ public sealed class AIHintsBuilder : IDisposable
     }
 
     private BossModule? _failedModule; // write its error to the log only once
+    private ZoneModule? _failedZone;
 
     public void Update(AIHints hints, int playerSlot, bool moveImminent)
     {
@@ -169,7 +170,16 @@ public sealed class AIHintsBuilder : IDisposable
             else
             {
                 CalculateAutoHints(hints, player, true);
-                _zmm.ActiveModule?.CalculateAIHints(playerSlot, player, hints);
+                try
+                {
+                    _zmm.ActiveModule?.CalculateAIHints(playerSlot, player, hints);
+                }
+                catch (Exception ex)
+                {
+                    if (_failedZone != _zmm.ActiveModule)
+                        Service.Log($"[AIHints] {_zmm.ActiveModule?.GetType()} failed: {ex}");
+                    _failedZone = _zmm.ActiveModule;
+                }
             }
             var debuffs = activeModule?.Info?.StatusIDType;
             bool isKnown(uint id) => debuffs != null && Enum.IsDefined(debuffs, id);
@@ -246,6 +256,8 @@ public sealed class AIHintsBuilder : IDisposable
                     var originZ = (int)originCell.Z;
                     var halfSize = (int)(_ws.Client.ActiveFate.Radius / resolution);
                     hints.PathfindMapObstacles = new(bitmap, new(originX - halfSize, originZ - halfSize, originX + halfSize, originZ + halfSize));
+                    if (!e.Embedded && Obstacles.UsesTirelessNavigation)
+                        hints.PathfindMapEdges = Pathfinding.WalkableMap.EdgesOf(e, bitmap);
                 }
             }
             else if (e != null && bitmap != null)
@@ -564,6 +576,8 @@ public sealed class AIHintsBuilder : IDisposable
         // it reached somebody behind what was supposed to protect them
         if (_memory.CoverFrom(ev.Action.ID) is { } known && Obstacle(caster).Any(o => o.OID == known && witnesses.Any(w => w.Hit && RaidwideStudy.Covers(o, origin, w.Position))))
             _memory.NoCover(ev.Action.ID);
+        if (_memory.FalloffOf(ev.Action.ID) is { } falloff && RaidwideStudy.Disproves(falloff, origin, witnesses))
+            _memory.NoFalloff(ev.Action.ID);
         if (RaidwideStudy.FindCover(origin, witnesses, [.. Obstacle(caster)]) is { } cover)
             _memory.ObserveCover(ev.Action.ID, cover);
         else if (RaidwideStudy.FindFalloff(origin, witnesses) is { } distance)

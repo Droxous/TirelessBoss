@@ -52,7 +52,10 @@ public sealed class AttackMemory(FileInfo? store = null)
     private const float SameSpot = 3;
     private const float MaxFalloff = 60;
 
+    private const int SmallerHits = 12; // so many hits in a row that are a lot smaller are no coincidence
+
     private bool _modified;
+    private readonly Dictionary<(uint Action, bool Tank), (int Times, float Largest)> _smaller = [];
 
     public int Count => Known.Damage.Count + Known.TankDamage.Count + Known.Pushes.Count + Known.Covers.Count + Known.Falloffs.Count + CureCount;
     public int CureCount => Known.Cures.Values.Sum(places => places.Count);
@@ -83,6 +86,8 @@ public sealed class AttackMemory(FileInfo? store = null)
         Known.Covers[action] = cover;
         _modified = true;
     }
+
+    public void NoFalloff(uint action) => _modified |= Known.Falloffs.Remove(action);
 
     public void NoCover(uint action) => _modified |= Known.Covers.Remove(action);
 
@@ -132,7 +137,26 @@ public sealed class AttackMemory(FileInfo? store = null)
         var shares = tank ? Known.TankDamage : Known.Damage;
         var share = (float)amount / maxHP;
         // better gear and more levels make the same attack smaller; a lot smaller means a shield or a defensive skill, which says nothing
-        if (shares.TryGetValue(action, out var known) && known < MaxShare && share < known && share >= known / 2)
+        // unless it happens every time
+        if (!shares.TryGetValue(action, out var known) || known >= MaxShare || share >= known / 2)
+        {
+            _smaller.Remove((action, tank));
+        }
+        else
+        {
+            var (times, largest) = _smaller.GetValueOrDefault((action, tank));
+            (times, largest) = (times + 1, Math.Max(largest, share));
+            if (times < SmallerHits)
+            {
+                _smaller[(action, tank)] = (times, largest);
+                return;
+            }
+            _smaller.Remove((action, tank));
+            shares[action] = MathF.Round(largest, 2);
+            _modified = true;
+            return;
+        }
+        if (known < MaxShare && share < known)
         {
             shares[action] = known - (known - share) * Fading;
             _modified = true;

@@ -523,16 +523,12 @@ public abstract class QuestBattle : ZoneModule
 
         if (end.Pathfind)
         {
-            var task = Pathfind(start.Position, end.Position);
-            if (task == null)
+            var ptVecs = await FindWay(start.Position, end.Position).ConfigureAwait(true);
+            if (ptVecs.Count == 0)
             {
                 Log($"Pathfind failure");
                 return [];
             }
-
-            var ptVecs = await task.ConfigureAwait(true);
-            // returned path always contains the destination point twice for whatever reason
-            ptVecs.RemoveAt(ptVecs.Count - 1);
 
             Log(string.Join(", ", ptVecs.Select(Utils.Vec3String)));
             thesePoints = [.. ptVecs.Take(ptVecs.Count - 1).Select(p => new NavigationWaypoint(p, false))];
@@ -546,6 +542,36 @@ public abstract class QuestBattle : ZoneModule
         if (points.Count > 2)
             thesePoints.AddRange(await TryPathfind(connectionPoints.Skip(1)).ConfigureAwait(true));
         return thesePoints;
+    }
+
+    // the map may still be changing right after a door opened, so one failure doesn't mean that there is no way
+    private async Task<List<Vector3>> FindWay(Vector3 from, Vector3 to)
+    {
+        for (var tries = 0; tries < MaxWayTries; ++tries)
+        {
+            if (tries > 0)
+                await Task.Delay(2000).ConfigureAwait(true);
+            try
+            {
+                if (Pathfind(from, to) is { } task && await task.ConfigureAwait(true) is { Count: > 0 } way)
+                    return WithoutRepeatedEnd(way);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                Log($"no way from {Utils.Vec3String(from)} to {Utils.Vec3String(to)}: {ex.Message}");
+            }
+        }
+        return [];
+    }
+
+    private const int MaxWayTries = 5;
+
+    // vnavmesh returns the destination twice, Tireless Navigation once
+    public static List<Vector3> WithoutRepeatedEnd(List<Vector3> way)
+    {
+        if (way.Count > 1 && (way[^1] - way[^2]).LengthSquared() < 0.25f)
+            way.RemoveAt(way.Count - 2);
+        return way;
     }
 
     private void MoveNext(Actor player, QuestObjective objective, AIHints hints)

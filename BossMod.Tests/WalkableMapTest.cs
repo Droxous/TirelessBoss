@@ -49,6 +49,34 @@ public sealed class WalkableMapTest
     }
 
     [TestMethod]
+    public void Whoever_stands_deep_in_a_wall_needs_another_map()
+    {
+        Floor(20, 20, 99, 99, 5);
+        Floor(50, 20, 70, 89, float.NaN);
+        var (entry, data) = Build(new(115, 5.5f, 215))!.Value;
+
+        Assert.IsFalse(ObstacleMapManager.IsDeepInWall(entry, data, new(115, 5, 215)));
+        Assert.IsTrue(ObstacleMapManager.IsDeepInWall(entry, data, new(130, 5, 215)));
+        Assert.IsFalse(ObstacleMapManager.IsDeepInWall(entry, data, new(125.2f, 5, 215))); // at the edge that is only inaccurate
+        Assert.IsFalse(ObstacleMapManager.IsDeepInWall(entry, data, new(500, 5, 215)));
+    }
+
+    [TestMethod]
+    public void Beyond_the_map_is_a_wall_unless_it_was_cut_off()
+    {
+        Floor(0, 20, 99, 99, 5);
+        var (entry, data) = Build(new(115, 5, 215), 30)!.Value;
+        var edges = WalkableMap.EdgesOf(entry, data);
+
+        Assert.AreEqual(new AIHints.Edges(false, true, true, true), edges);
+        Assert.IsFalse(edges.IsBeyond(-1, 10, data));
+        Assert.IsTrue(edges.IsBeyond(100, 10, data));
+        Assert.IsTrue(edges.IsBeyond(10, -1, data));
+        Assert.IsFalse(edges.IsBeyond(10, 10, data));
+        Assert.IsFalse(default(AIHints.Edges).IsBeyond(-1, -1, data));
+    }
+
+    [TestMethod]
     public void A_ledge_is_an_obstacle_and_a_slope_is_not()
     {
         for (var x = 20; x < 60; ++x)

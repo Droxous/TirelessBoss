@@ -48,6 +48,15 @@ public static class RaidwideStudy
         return safe;
     }
 
+    // it hurts just as much close by, so the distance doesn't matter after all
+    public static bool Disproves(float falloff, WPos origin, IReadOnlyCollection<Witness> witnesses)
+    {
+        var hurt = witnesses.Where(w => w.Hit && w.Share > 0).Select(w => (Distance: (w.Position - origin).Length(), w.Share)).ToList();
+        var inside = hurt.Where(w => w.Distance < falloff * 0.7f).ToList();
+        var outside = hurt.Where(w => w.Distance >= falloff).ToList();
+        return inside.Count > 0 && outside.Count > 0 && inside.All(w => w.Share <= AlmostTheSame * outside.Max(o => o.Share));
+    }
+
     // everywhere the attack reaches: the arena without the shadows of the obstacles
     public static DistFn Exposed(WPos origin, IReadOnlyCollection<Obstacle> obstacles)
     {

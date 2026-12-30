@@ -206,7 +206,7 @@ public sealed class DangerScanner
         var cell = (p - hints.PathfindMapCenter) / bitmap.PixelSize;
         var x = (int)MathF.Floor(cell.X) + (rect.Left + rect.Right) / 2;
         var y = (int)MathF.Floor(cell.Z) + (rect.Top + rect.Bottom) / 2;
-        return x >= 0 && y >= 0 && x < bitmap.Width && y < bitmap.Height && bitmap[x, y];
+        return x >= 0 && y >= 0 && x < bitmap.Width && y < bitmap.Height ? bitmap[x, y] : hints.PathfindMapEdges.IsBeyond(x, y, bitmap);
     }
 
     private Candidate? FindExit(AIHints hints, in Request req, float timeToHit, DateTime hitAt, float speed)
