@@ -4,7 +4,7 @@
 
 # Tireless Boss
 
-Tireless Boss is a [Dalamud](https://github.com/goatcorp/Dalamud) plugin for Final Fantasy XIV. It is based on [Boss Mod](https://github.com/awgil/ffxiv_bossmod) 7.5.8.30 by veyn, xan and contributors and has everything that Boss Mod has: the boss modules, the radar, the rotations, the cooldown planner and automatic movement. What it adds is about staying alive while you keep attacking.
+Tireless Boss is a [Dalamud](https://github.com/goatcorp/Dalamud) plugin for Final Fantasy XIV. It is based on [Boss Mod](https://github.com/awgil/ffxiv_bossmod) 7.5.8.31 by veyn, xan and contributors and has everything that Boss Mod has: the boss modules, the radar, the rotations, the cooldown planner and automatic movement. What it adds is about staying alive while you keep attacking.
 
 Please report problems here, not to the makers of Boss Mod.
 
