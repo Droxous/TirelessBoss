@@ -11,4 +11,3 @@ public sealed record ShowConfigNode(Type NodeType) : MessageBase;
 
 public sealed record SetFollowSlot(int Slot) : MessageBase;
 
-public sealed record UploadReplay(string Path, bool Anonymous) : MessageBase;

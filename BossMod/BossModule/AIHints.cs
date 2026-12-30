@@ -219,6 +219,10 @@ public sealed class AIHints
 
     public bool WantCancelCast;
 
+    // whether the spot the player stands on is about to be hit, and the most important action that is held back because of it
+    public Survival.DangerReport Danger;
+    public (ActionID Action, Survival.HoldReason Reason) HeldAction;
+
     // actions that we want to be executed, gathered from various sources (manual input, autorotation, planner, ai, modules, etc.)
     public ActionQueue ActionsToExecute = new();
 
@@ -261,6 +265,8 @@ public sealed class AIHints
         Array.Fill(Debuffs, SpecialDebuff.Empty());
         MaxCastTime = float.MaxValue;
         WantCancelCast = false;
+        Danger = default;
+        HeldAction = default;
         ActionsToExecute.Clear();
         WantCancelStatus.Clear();
         WantClearTarget = false;

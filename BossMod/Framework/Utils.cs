@@ -491,7 +491,7 @@ public static partial class Utils
 
     public static IDisposable GetGlobalLock()
     {
-        var m = new Mutex(false, "Global\\vbm-sync");
+        var m = new Mutex(false, "Global\\tireless-boss-sync");
         m.WaitOne();
         return new OnDispose(m.ReleaseMutex);
     }

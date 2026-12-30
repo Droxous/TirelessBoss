@@ -393,11 +393,11 @@ public abstract class QuestBattle : ZoneModule
         AddQuestAIHints(player, hints);
     }
 
-    public override WindowDescription? GetWindowDescription() => _config.EnableQuestBattles ? new("VBM Quest Battle", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize) : null;
+    public override WindowDescription? GetWindowDescription() => _config.EnableQuestBattles ? new("Tireless Boss Quest Battle", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize) : null;
 
     public override void DrawWindow(RotationModuleManager rmm)
     {
-        Overlays.DrawPseudoTitlebar("VBM Solo Duties", typeof(ZoneModuleConfig), 61805, "Disable solo duty runner", () =>
+        Overlays.DrawPseudoTitlebar("Solo duties", typeof(ZoneModuleConfig), 61805, "Disable solo duty runner", () =>
         {
             _config.EnableQuestBattles = false;
             _config.Modified.Fire();

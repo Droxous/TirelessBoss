@@ -1,8 +1,9 @@
-﻿using Autofac.Features.AttributeFilters;
+using Autofac.Features.AttributeFilters;
 using BossMod.AI;
 using BossMod.Autorotation;
 using BossMod.Dev;
 using BossMod.Interfaces;
+using BossMod.Survival;
 using DalaMock.Host.Mediator;
 using DalaMock.Shared.Interfaces;
 using Dalamud.Game.ClientState.Conditions;
@@ -19,7 +20,6 @@ namespace BossMod.Services;
 internal sealed class TickService(
     ILogger<DisposableMediatorSubscriberBase> mLogger,
     MediatorService mediator,
-    [KeyFilter(Keys.ConfigDirectory)] DirectoryInfo configDir,
     [KeyFilter(Keys.ReplayDirectory)] DirectoryInfo replayDir,
     IUiBuilder uiBuilder,
     ICondition condition,
@@ -39,6 +39,7 @@ internal sealed class TickService(
     ReplayManager replayManager,
     WorldState worldstateGlobal,
     AIHintsBuilder hintsBuilder,
+    SurvivalGuard survival,
     AIHints hintsGlobal,
     ConfigUI globalConfigUi,
     IEnumerable<MainDevWindow> devWindow,
@@ -53,7 +54,6 @@ internal sealed class TickService(
     private UIRotationWindow _wndRotation;
     private AIWindow _wndAI;
     private ConfigWindow _wndConfig;
-    private ConfigChangelogWindow _wndChangelog;
 #nullable restore
 
     private TimeSpan _prevUpdateTime;
@@ -61,8 +61,6 @@ internal sealed class TickService(
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        MigratePlans(configDir.FullName);
-
         _wndConfig = new(globalConfigUi);
         _wndBossmod = new BossModuleMainWindow(bossmod, zonemod, hintsGlobal);
         _wndBossmodHints = new BossModuleHintsWindow(bossmod, zonemod, hintsGlobal);
@@ -70,7 +68,6 @@ internal sealed class TickService(
         _wndReplay = new ReplayManagementWindow(worldstateGlobal, bossmod, replayDir, replayManager);
         _wndRotation = new UIRotationWindow(rotation, amex);
         _wndAI = new AIWindow(rotation, MediatorService);
-        _wndChangelog = new();
 
         if (Service.IsMock)
             configRoot.Get<ReplayManagementConfig>().ShowUI = _wndReplay.IsOpen = true;
@@ -79,13 +76,6 @@ internal sealed class TickService(
 
         if (configRoot.Get<DeveloperConfig>().DebugWindowOpen)
             debugWindow.FirstOrDefault()?.IsOpen = true;
-
-        Version cutoff = new(7, 5, 1, 13);
-        if (configRoot.PreviousAssemblyVersion < cutoff && configRoot.AssemblyVersion >= cutoff)
-        {
-            logger.Info($"Removing potentially broken bitmaps from {hintsBuilder.Obstacles.UserRoot.FullName}");
-            hintsBuilder.Obstacles.ClearGenerated();
-        }
 
         // TODO: this should be in worldstate, but how?
         clientState.Logout += OnLogout;
@@ -130,6 +120,7 @@ internal sealed class TickService(
         hintsBuilder.Update(hintsGlobal, PartyState.PlayerSlot, moveImminent);
         amex.QueueManualActions();
         rotation.Update(amex.AnimationLockDelayEstimate, movementOverride.IsMoving(), condition[ConditionFlag.DutyRecorderPlayback]);
+        survival.Update();
         amex.FinishActionGather();
         wsSync.UpdateReplayState(rotation, movementOverride, hintsGlobal);
 
@@ -163,32 +154,6 @@ internal sealed class TickService(
 
     void OpenUi() => OpenConfigUI();
 
-    private void MigratePlans(string pluginConfigDir)
-    {
-        var source = Path.Join(pluginConfigDir, "autorot");
-
-        // no autorot dir means fresh install
-        if (!Path.Exists(source))
-        {
-            logger.Verbose($"[Migrator] No configs, nothing to do.");
-            return;
-        }
-
-        var destination = Path.Join(Plugin.GetStorageDir(), "autorot");
-
-        if (File.Exists(Path.Join(destination, ".migrate-ok")))
-        {
-            logger.Verbose($"[Migrator] Nothing to do.");
-            return;
-        }
-
-        Utils.CopyRecursive(source, destination);
-
-        File.Create(Path.Join(destination, ".migrate-ok"));
-
-        logger.Info($"[Migrator] Done.");
-    }
-
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
@@ -196,7 +161,6 @@ internal sealed class TickService(
         if (!disposing)
             return;
 
-        _wndChangelog.Dispose();
         _wndAI.Dispose();
         _wndRotation.Dispose();
         _wndReplay.Dispose();
