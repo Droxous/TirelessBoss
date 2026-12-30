@@ -30,7 +30,10 @@ internal static class Store
         try
         {
             file.Directory?.Create();
-            File.WriteAllText(file.FullName, JsonSerializer.Serialize(content, Options));
+            // if the game crashes while writing, the old file is still there
+            var unfinished = file.FullName + ".tmp";
+            File.WriteAllText(unfinished, JsonSerializer.Serialize(content, Options));
+            File.Move(unfinished, file.FullName, true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

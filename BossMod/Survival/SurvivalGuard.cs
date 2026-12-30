@@ -268,7 +268,7 @@ public sealed class SurvivalGuard : IDisposable
 
     private bool MayMove(Actor player)
     {
-        if (!_config.StepOut || !player.InCombat || player.MountId != 0 || hints.ForcedMovement != null || player.PendingKnockbacks.Count > 0)
+        if (!_config.StepOut || movement.FollowPathActive() || !player.InCombat || player.MountId != 0 || hints.ForcedMovement != null || player.PendingKnockbacks.Count > 0)
             return false;
         // some debuffs kill whoever leaves, and only a module can know how far that is
         if (hints.Affliction is { What.Kind: AfflictionKind.Confined, KnownToModule: false })

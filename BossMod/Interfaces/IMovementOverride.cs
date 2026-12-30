@@ -5,6 +5,7 @@ public interface IMovementOverride
     bool IsMoving();
     bool IsMoveRequested();
     bool IsForceUnblocked();
+    bool FollowPathActive(); // while another plugin walks the character, we don't
 
     WDir UserMove { get; }
 
@@ -17,6 +18,7 @@ internal sealed class MockMovementOverride : IMovementOverride
     public bool IsMoving() => false;
     public bool IsMoveRequested() => false;
     public bool IsForceUnblocked() => false;
+    public bool FollowPathActive() => false;
 
     public WDir UserMove => default;
     public bool TurningChangesCourse => false;

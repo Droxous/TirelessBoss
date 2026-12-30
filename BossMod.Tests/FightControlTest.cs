@@ -352,6 +352,7 @@ internal sealed class StandingStill : IMovementOverride
     public bool IsMoving() => false;
     public bool IsMoveRequested() => false;
     public bool IsForceUnblocked() => false;
+    public bool FollowPathActive() => false;
     public WDir UserMove => default;
     public bool TurningChangesCourse => false;
 }
