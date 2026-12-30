@@ -67,7 +67,7 @@ public sealed class ActionQueue
 
             if (guard && Survival.ActionGuard.Check(candidate, def, player, hints, _survival) is var hold and not Survival.HoldReason.None)
             {
-                if (hints.HeldAction.Reason == Survival.HoldReason.None)
+                if (hints.HeldAction.Reason == Survival.HoldReason.None && def.ReadyIn(cooldowns, ws.Client.DutyActions) < 0.5f)
                     hints.HeldAction = (candidate.Action, hold);
                 continue; // it would keep the player in danger, look for something that doesn't
             }

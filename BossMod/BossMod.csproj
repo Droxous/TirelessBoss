@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <Import Project="..\Common.targets" />
 
@@ -44,7 +44,8 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Autorotation\OptionRenames.json" />
-    <EmbeddedResource Include="Data\EnemyBehavior.tsv" />
+    <EmbeddedResource Include="Data\*.tsv" />
+    <EmbeddedResource Include="UI\Fonts\*.ttf" />
     <EmbeddedResource Include="Pathfinding\ObstacleMaps\*" />
     <EmbeddedResource Include="Dev\Shadowcast\*.json" />
   </ItemGroup>

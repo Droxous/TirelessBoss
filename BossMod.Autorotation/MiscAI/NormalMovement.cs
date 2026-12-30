@@ -189,6 +189,14 @@ public sealed class NormalMovement(RotationModuleManager manager, Actor player) 
         if (Hints.GoalZones.Count == 0 && primaryTarget is { IsAlly: false, IsDead: false } && Player.Statuses.Any(s => RotationModuleManager.TransformationStatuses.Contains(s.ID)))
             Hints.GoalZones.Add(Hints.GoalSingleTarget(primaryTarget, Player, World.Actors, 3));
 
+        // if a mechanic covers every spot in reach of the target, wait right at its edge instead of anywhere outside of it; this keeps the way back short
+        if (Hints.GoalZones.Count > 0 && Player.InCombat && Player.Role is Role.Tank or Role.Melee && primaryTarget is { IsAlly: false, IsDead: false } close)
+        {
+            var reach = Player.HitboxRadius + close.HitboxRadius + MeleeRange;
+            foreach (var extra in (ReadOnlySpan<float>)[2, 5, 9])
+                Hints.GoalZones.AddSimple(p => (p - close.Position).Length() <= VV.Create(reach + extra), 0.1f);
+        }
+
         var isSpinning = Player.FindStatus(SID.Spinning) != null;
         // simulate forward forced movement; this is kind of a hack, but it definitely doesn't belong in modules because it's part of the movement constraint
         if (isSpinning)

@@ -1,4 +1,5 @@
 ﻿using BossMod.Data;
+using BossMod.Survival;
 
 namespace BossMod;
 
@@ -18,6 +19,13 @@ public sealed class AIHintsBuilder : IDisposable
     private readonly ZoneModuleManager _zmm;
     private readonly EventSubscriptions _subscriptions;
     private readonly Dictionary<ulong, (Actor Caster, Actor? Target, AOEShape Shape, bool IsCharge, bool IsLyingAboutTarget)> _activeAOEs = [];
+    private readonly HashSet<ulong> _telegraphed = []; // casters whose attack shows an indicator on the ground
+    private readonly Dictionary<ulong, (Actor Caster, float Range, DateTime FinishAt)> _activeRaidwides = [];
+    private readonly Dictionary<ulong, (ActionID Action, ShapeLearner.Kind Kind, WPos Origin, Angle Rotation, float Range)> _studied = []; // casts with a shape that isn't known for sure
+    private readonly List<(ulong Target, Knowledge.Marker Marker, DateTime Activation)> _markers = [];
+    private readonly StepPredictor _steps = new();
+    private readonly ShapeLearner _learner;
+    private readonly SurvivalConfig _survival = Service.Config.Get<SurvivalConfig>();
     private readonly Dictionary<ulong, (Actor Caster, Actor? Target, AOEShape Shape)> _activeGazes = [];
     private ArenaBoundsCircle? _activeFateBounds;
     private bool AvoidGazes => _gazeConfig.Enabled2 && _gazeConfig.AvoidGazes;
@@ -72,16 +80,20 @@ public sealed class AIHintsBuilder : IDisposable
         3967,
     ];
 
-    public AIHintsBuilder(WorldState ws, BossModuleManager bmm, ZoneModuleManager zmm, Pathfinding.ObstacleMapManager obstacles)
+    public AIHintsBuilder(WorldState ws, BossModuleManager bmm, ZoneModuleManager zmm, Pathfinding.ObstacleMapManager obstacles, ShapeLearner? learner = null)
     {
         _ws = ws;
         _bmm = bmm;
         _zmm = zmm;
         Obstacles = obstacles;
+        _learner = learner ?? new();
         _subscriptions = new
         (
             ws.Actors.CastStarted.Subscribe(OnCastStarted),
             ws.Actors.CastFinished.Subscribe(OnCastFinished),
+            ws.Actors.CastEvent.Subscribe(OnCastEvent),
+            ws.Actors.IconAppeared.Subscribe(OnIconAppeared),
+            ws.CurrentZoneChanged.Subscribe(_ => ForgetFight()),
             ws.Client.ActiveFateChanged.Subscribe(_ => _activeFateBounds = null)
         );
     }
@@ -89,6 +101,16 @@ public sealed class AIHintsBuilder : IDisposable
     public void Dispose()
     {
         _subscriptions.Dispose();
+        _learner.Save();
+    }
+
+    private void ForgetFight()
+    {
+        _steps.Clear();
+        _markers.Clear();
+        _studied.Clear();
+        _activeRaidwides.Clear();
+        _learner.Save();
     }
 
     public void Update(AIHints hints, int playerSlot, bool moveImminent)
@@ -108,6 +130,8 @@ public sealed class AIHintsBuilder : IDisposable
             {
                 if (activeModule.Components.Count == 0)
                     CalculateAutoHints(hints, player, false);
+                else if (_survival.AvoidUnknownCasts)
+                    AddUnknownCasts(hints, player, activeModule);
                 activeModule.CalculateAIHints(playerSlot, player, playerAssignment, hints, Obstacles);
             }
             else
@@ -211,25 +235,22 @@ public sealed class AIHintsBuilder : IDisposable
             }
         }
 
-        foreach (var aoe in _activeAOEs.Values)
+        foreach (var caster in _activeAOEs.Keys)
+            AddCast(hints, player, caster);
+
+        if (_survival.PredictSteps)
+            foreach (var next in _steps.Predict(_ws.CurrentTime))
+                hints.AddForbiddenZone(next.Shape, next.Origin, next.Rotation, next.Activation);
+
+        if (_survival.ReadMarkers)
+            AddMarkers(hints, player);
+
+        if (_activeRaidwides.Count > 0)
         {
-            if (aoe.Caster.IsAlly)
-                continue;
-
-            if (aoe.Caster.CastInfo?.TargetID == player.InstanceID && !aoe.IsLyingAboutTarget)
-                continue;
-
-            var targetPos = aoe.Caster.CastInfo!.LocXZ;
-            if (!aoe.IsLyingAboutTarget && aoe.Target is { } tar && tar != aoe.Caster)
-                targetPos = tar.Position;
-            var rot = aoe.Caster.CastInfo!.Rotation;
-            var finishAt = _ws.FutureTime(aoe.Caster.CastInfo.RemainingTime);
-
-            var f = aoe.IsCharge
-                ? ShapeDistance.Rect(aoe.Caster.Position, targetPos, ((AOEShapeRect)aoe.Shape).HalfWidth)
-                : aoe.Shape.Distance(targetPos, rot);
-
-            hints.AddForbiddenZone(p => f.Call(p) - MaxError, finishAt, aoe.Caster.InstanceID);
+            var everyone = BitMask.Build([.. _ws.Party.WithSlot(excludeAlliance: true).Select(member => member.Item1)]);
+            foreach (var (caster, range, finishAt) in _activeRaidwides.Values)
+                if (player.Position.InCircle(caster.Position, range))
+                    hints.AddPredictedDamage(everyone, finishAt);
         }
 
         foreach (var gaze in _activeGazes.Values)
@@ -263,6 +284,78 @@ public sealed class AIHintsBuilder : IDisposable
         }
     }
 
+    private void AddCast(AIHints hints, Actor player, ulong caster)
+    {
+        var aoe = _activeAOEs[caster];
+        if (aoe.Caster.IsAlly || aoe.Caster.CastInfo is not { } cast)
+            return;
+
+        if (cast.TargetID == player.InstanceID && !aoe.IsLyingAboutTarget)
+            return;
+
+        var targetPos = cast.LocXZ;
+        if (!aoe.IsLyingAboutTarget && aoe.Target is { } tar && tar != aoe.Caster)
+            targetPos = tar.Position;
+        var finishAt = _ws.FutureTime(cast.RemainingTime);
+
+        var f = aoe.IsCharge
+            ? ShapeDistance.Rect(aoe.Caster.Position, targetPos, ((AOEShapeRect)aoe.Shape).HalfWidth)
+            : aoe.Shape.Distance(targetPos, cast.Rotation);
+
+        hints.AddForbiddenZone(p => f.Call(p) - MaxError, finishAt, aoe.Caster.InstanceID);
+    }
+
+    // modules describe the attacks their author has seen; if there is an indicator on the ground for one that isn't on the list, better leave it
+    private void AddUnknownCasts(AIHints hints, Actor player, BossModule module)
+    {
+        if (module.Info?.ActionIDType is not { } known)
+            return;
+        foreach (var (caster, aoe) in _activeAOEs)
+            if (_telegraphed.Contains(caster) && aoe.Caster.CastInfo is { } cast && !Enum.IsDefined(known, cast.Action.ID))
+                AddCast(hints, player, caster);
+    }
+
+    private void AddMarkers(AIHints hints, Actor player)
+    {
+        _markers.RemoveAll(m => m.Activation < _ws.CurrentTime || _ws.Actors.Find(m.Target) is not { IsDead: false });
+        var party = _ws.Party.WithoutSlot(excludeAlliance: true).Where(p => p != player).ToList();
+        if (party.Count == 0)
+            return;
+
+        var carriesStack = false;
+        var stacks = new List<(WPos Center, float Radius, DateTime Activation)>();
+        foreach (var (id, marker, activation) in _markers)
+        {
+            if (_ws.Actors.Find(id) is not { } target)
+                continue;
+            switch (marker.Kind)
+            {
+                case Knowledge.MarkerKind.Spread when target == player:
+                    foreach (var other in party)
+                        hints.AddForbiddenZone(ShapeDistance.Circle(other.Position, marker.Radius), activation, id);
+                    break;
+                case Knowledge.MarkerKind.Spread:
+                    hints.AddForbiddenZone(ShapeDistance.Circle(target.Position, marker.Radius), activation, id);
+                    break;
+                case Knowledge.MarkerKind.Stack:
+                    carriesStack |= target == player;
+                    stacks.Add((target.Position, marker.Radius, activation));
+                    break;
+                case Knowledge.MarkerKind.Tankbuster:
+                    if (_ws.Party.FindSlot(id) is >= 0 and var slot)
+                        hints.AddPredictedDamage(BitMask.Build(slot), activation, AIHints.PredictedDamageType.Tankbuster);
+                    break;
+            }
+        }
+
+        // whoever carries the stack stays put; everybody else goes to the closest one
+        if (!carriesStack && stacks.Count > 0)
+        {
+            var (center, radius, activation) = stacks.MinBy(s => (s.Center - player.Position).LengthSq());
+            hints.AddForbiddenZone(ShapeDistance.InvertedCircle(center, radius - 1), activation);
+        }
+    }
+
     private bool IsValidEnemy(Actor actor) => actor is { Type: ActorType.Enemy or ActorType.Helper, IsAlly: false };
 
     private void OnCastStarted(Actor actor)
@@ -289,6 +382,10 @@ public sealed class AIHintsBuilder : IDisposable
         //if (data.Omen.Row == 0)
         //    return; // to consider: ignore aoes without omen, such aoes typically need a module to resolve...
 
+        // too large to walk out of; healers and tanks still want to know about it
+        if (data.CastType is 2 or 5 && data.EffectRange >= RaidwideSize)
+            _activeRaidwides[actor.InstanceID] = (actor, data.EffectRange, _ws.FutureTime(actor.CastInfo.RemainingTime));
+
         if (_hintConfig.OmenSetting != AIHintsConfig.OmenBehavior.AutomaticConservative && data.CastType is 2 or 5 && data.EffectRange >= RaidwideSize)
             return;
         if (GuessShape(data, actor) is not AOEShape shape)
@@ -298,12 +395,45 @@ public sealed class AIHintsBuilder : IDisposable
         }
         var target = _ws.Actors.Find(actor.CastInfo.TargetID);
         _activeAOEs[actor.InstanceID] = (actor, target, shape, data.CastType == 8, data.RowId == 12218);
+        if (data.Omen.RowId != 0)
+            _telegraphed.Add(actor.InstanceID);
     }
 
     private void OnCastFinished(Actor actor)
     {
         _activeAOEs.Remove(actor.InstanceID);
         _activeGazes.Remove(actor.InstanceID);
+        _telegraphed.Remove(actor.InstanceID);
+        _activeRaidwides.Remove(actor.InstanceID);
+    }
+
+    private void OnCastEvent(Actor actor, ActorCastEvent ev)
+    {
+        if (!IsValidEnemy(actor) || !ev.IsSpell())
+            return;
+
+        if (_survival.LearnShapes && _studied.Remove(actor.InstanceID, out var studied) && studied.Action == ev.Action)
+        {
+            var players = _ws.Party.WithoutSlot().Where(p => p.IsTargetable).Select(p => (p.Position, ev.Targets.Any(t => t.ID == p.InstanceID)));
+            _learner.Observe(ev.Action.ID, studied.Kind, studied.Origin, studied.Rotation, studied.Range, players);
+        }
+
+        if (!_survival.PredictSteps || _bmm.DrawnModule?.StateMachine.ActivePhase != null)
+            return;
+        // only shapes that are the same for everybody; a boss that swings at different players isn't a row of attacks
+        if (Service.LuminaRow<Lumina.Excel.Sheets.Action>(ev.Action.ID) is { CastType: 2 or 5 or 4 or 12, EffectRange: > 0 and < 30 } data && GuessShape(data, actor) is { } shape)
+        {
+            var onPlayer = _ws.Party.FindSlot(ev.MainTargetID) >= 0;
+            var origin = ev.MainTargetID == actor.InstanceID ? actor.Position : ev.TargetXZ;
+            if (!onPlayer)
+                _steps.Observe(actor.InstanceID, ev.Action.ID, shape, origin, ev.Rotation, _ws.CurrentTime);
+        }
+    }
+
+    private void OnIconAppeared(Actor actor, uint icon, ulong targetID)
+    {
+        if (Knowledge.HeadMarker(icon) is { } marker && _ws.Party.FindSlot(actor.InstanceID) >= 0)
+            _markers.Add((actor.InstanceID, marker, _ws.FutureTime(marker.Delay)));
     }
 
     private AOEShape? GuessShape(Lumina.Excel.Sheets.Action data, Actor actor)
@@ -313,7 +443,7 @@ public sealed class AIHintsBuilder : IDisposable
             case 2:
                 return new AOEShapeCircle(data.EffectRange); // used for some point-blank aoes and enemy location-targeted - does not add caster hitbox
             case 3:
-                return new AOEShapeCone(data.EffectRange + actor.HitboxRadius, DetermineConeAngle(data) * 0.5f);
+                return new AOEShapeCone(data.EffectRange + actor.HitboxRadius, DetermineConeAngle(data, actor) * 0.5f);
             case 4:
                 return new AOEShapeRect(data.EffectRange + actor.HitboxRadius, data.XAxisModifier * 0.5f);
             case 5:
@@ -321,7 +451,7 @@ public sealed class AIHintsBuilder : IDisposable
             case 8:
                 return new AOEShapeRect(1, data.XAxisModifier * 0.5f);
             case 10:
-                var inner = DetermineDonutInner(data);
+                var inner = DetermineDonutInner(data, actor);
                 if (inner == 0 && _hintConfig.DonutFallback == AIHintsConfig.DonutFallbackBehavior.Ignore)
                     return null;
                 return new AOEShapeDonut(MathF.Max(0, inner), data.EffectRange);
@@ -330,7 +460,7 @@ public sealed class AIHintsBuilder : IDisposable
             case 12:
                 return new AOEShapeRect(data.EffectRange, data.XAxisModifier * 0.5f);
             case 13:
-                return new AOEShapeCone(data.EffectRange, DetermineConeAngle(data) * 0.5f);
+                return new AOEShapeCone(data.EffectRange, DetermineConeAngle(data, actor) * 0.5f);
 
             case 6: // ???
             case 7: // new AOEShapeCircle(data.EffectRange), used for player ground-targeted circles like asylum
@@ -339,37 +469,52 @@ public sealed class AIHintsBuilder : IDisposable
         }
     }
 
-    private Angle DetermineConeAngle(Lumina.Excel.Sheets.Action data)
+    // in this order: what the indicator on the ground looks like, what the modules know, what was learned from earlier hits, and the guess from the settings
+    private Angle DetermineConeAngle(Lumina.Excel.Sheets.Action data, Actor actor)
     {
-        if (data.Omen.ValueNullable is not { } omen || omen.RowId == 0)
+        if (data.Omen.ValueNullable is { RowId: not 0 } omen)
         {
-            Service.Log($"[AutoHints] No omen data for {data.RowId} '{data.Name}'...");
-            return ConeFallback.Degrees();
+            var path = omen.Path.ToString();
+            var pos = path.IndexOf("fan", StringComparison.Ordinal);
+            if (pos >= 0 && pos + 6 <= path.Length && int.TryParse(path.AsSpan(pos + 3, 3), out var angle))
+                return angle.Degrees();
         }
-        var path = omen.Path.ToString();
-        var pos = path.IndexOf("fan", StringComparison.Ordinal);
-        if (pos < 0 || pos + 6 > path.Length || !int.TryParse(path.AsSpan(pos + 3, 3), out var angle))
-        {
-            Service.Log($"[AutoHints] Can't determine angle from omen ({path}/{omen.PathAlly}) for {data.RowId} '{data.Name}'...");
-            return ConeFallback.Degrees();
-        }
-        return angle.Degrees();
+
+        if (Knowledge.ConeAngle(data.RowId) is { } known)
+            return known;
+
+        Study(data, actor, ShapeLearner.Kind.Cone);
+        if (_survival.LearnShapes && _learner.HalfAngle(data.RowId, ConeFallback.Degrees() * 0.5f) is { } learned)
+            return learned * 2;
+
+        Service.Log($"[AutoHints] Angle of the cone is unknown for {data.RowId} '{data.Name}'...");
+        return ConeFallback.Degrees();
     }
 
-    private static float DetermineDonutInner(Lumina.Excel.Sheets.Action data)
+    private float DetermineDonutInner(Lumina.Excel.Sheets.Action data, Actor actor)
     {
-        if (Utils.GuessDonutInner(data, out var radius))
-        {
-            if (radius != null)
-                return radius.Value;
-            else
-            {
-                Service.Log($"[AutoHints] Can't determine inner radius from omen ({data.Omen.Value.Path}/{data.Omen.Value.PathAlly}) for {data.RowId} '{data.Name}'...");
-                return 0;
-            }
-        }
+        if (Utils.GuessDonutInner(data, out var radius) && radius != null)
+            return radius.Value;
 
-        Service.Log($"[AutoHints] No omen data for {data.RowId} '{data.Name}'...");
+        if (Knowledge.DonutInner(data.RowId) is { } known)
+            return known;
+
+        Study(data, actor, ShapeLearner.Kind.Donut);
+        if (_survival.LearnShapes && _learner.InnerRadius(data.RowId) is { } learned)
+            return learned;
+
+        Service.Log($"[AutoHints] Inner radius of the donut is unknown for {data.RowId} '{data.Name}'...");
         return 0;
+    }
+
+    private void Study(Lumina.Excel.Sheets.Action data, Actor actor, ShapeLearner.Kind kind)
+    {
+        if (actor.CastInfo is not { } cast || cast.Action.ID != data.RowId)
+            return;
+        var target = _ws.Actors.Find(cast.TargetID);
+        if (target != null && target != actor)
+            return; // it moves along with its target, so the origin isn't known well enough
+        var range = data.EffectRange + (data.CastType == 3 ? actor.HitboxRadius : 0);
+        _studied[actor.InstanceID] = (cast.Action, kind, cast.LocXZ, cast.Rotation, range);
     }
 }

@@ -35,7 +35,7 @@ public sealed class Service
 #pragma warning restore CS8618
 
 #pragma warning disable CA2211
-    public static void Log(string msg, params object[] values) => PluginLog.Debug(msg, values);
+    public static void Log(string msg, params object[] values) => PluginLog?.Debug(msg, values); // unit tests have no log
 
     public static bool IsDev;
     public static bool IsMock;
@@ -46,7 +46,7 @@ public sealed class Service
     public static void ShowNotification(string msg, string? title = null, NotificationType type = NotificationType.Success) => Notifications?.AddNotification(new() { Content = msg, Type = type, Title = title });
 
     public static Lumina.GameData LuminaGameData = null!;
-    public static Lumina.Excel.ExcelSheet<T> LuminaSheet<T>() where T : struct, Lumina.Excel.IExcelRow<T> => LuminaGameData.GetExcelSheet<T>()!;
+    public static Lumina.Excel.ExcelSheet<T> LuminaSheet<T>() where T : struct, Lumina.Excel.IExcelRow<T> => LuminaGameData?.GetExcelSheet<T>()!;
     public static T? LuminaRow<T>(uint row) where T : struct, Lumina.Excel.IExcelRow<T> => LuminaGameData?.GetExcelSheet<T>()?.GetRowOrDefault(row); // there is no game data in unit tests
     public static ConcurrentDictionary<Lumina.Text.ReadOnly.ReadOnlySeString, Lumina.Text.ReadOnly.ReadOnlySeString> LuminaRSV = []; // TODO: reconsider
 
