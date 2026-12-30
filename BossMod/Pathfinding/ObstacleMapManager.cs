@@ -75,13 +75,34 @@ public sealed class ObstacleMapManager : IDisposable
 
     public (ObstacleMapDatabase.Entry? entry, Bitmap? data) Find(Vector3 pos)
     {
+        (ObstacleMapDatabase.Entry entry, Bitmap data)? found = null;
         lock (_tempMapLock)
         {
             if (_tempMap is { } temp && temp.entry.Contains(pos))
-                return temp;
+                found = temp;
         }
-        return _entries.FirstOrDefault(e => e.entry.Contains(pos));
+        if (found is { } own && !IsDeepInWall(own.entry, own.data, pos))
+            return own;
+        // the boxes of rooms next to each other overlap, and only one of the maps knows the ground here
+        foreach (var e in _entries)
+        {
+            if (!e.entry.Contains(pos))
+                continue;
+            if (!IsDeepInWall(e.entry, e.data, pos))
+                return e;
+            found ??= e;
+        }
+        return found ?? default;
     }
+
+    // whoever stands there stands on ground that this map doesn't know
+    public static bool IsDeepInWall(ObstacleMapDatabase.Entry entry, Bitmap data, Vector3 pos)
+    {
+        var cell = ((new WPos(pos.XZ()) - entry.Origin) / data.PixelSize).Floor();
+        var (x, y) = ((int)cell.X, (int)cell.Z);
+        return x >= 0 && y >= 0 && x < data.Width && y < data.Height && data[x, y] && (x == 0 || data[x - 1, y]) && (y == 0 || data[x, y - 1]) && (x == data.Width - 1 || data[x + 1, y]) && (y == data.Height - 1 || data[x, y + 1]);
+    }
+
     public uint ZoneKey(ushort zoneId, ushort cfcId) => ((uint)zoneId << 16) | cfcId;
     public uint CurrentKey() => ZoneKey(World.CurrentZone, World.CurrentCFCID);
     public TaskStatus GenerationStatus => _generationTask?.Status ?? TaskStatus.RanToCompletion;
@@ -261,13 +282,20 @@ public sealed class ObstacleMapManager : IDisposable
 
     public void ReloadDatabase()
     {
+        Database.Entries.Clear();
         try
         {
+            using var builtin = GetEmbeddedResource("maplist.json");
+            Database.Load(builtin, true);
+        }
+        catch (Exception ex)
+        {
+            Service.Log($"Failed to load obstacle database: {ex}");
             Database.Entries.Clear();
+        }
 
-            using (var builtin = GetEmbeddedResource("maplist.json"))
-                Database.Load(builtin, true);
-
+        try
+        {
             if (File.Exists(UserList.FullName))
             {
                 using var user = UserList.OpenShareable();
@@ -276,8 +304,8 @@ public sealed class ObstacleMapManager : IDisposable
         }
         catch (Exception ex)
         {
-            Service.Log($"Failed to load obstacle database: {ex}");
-            Database.Entries.Clear();
+            // the maps that come with the plugin still work, and the others are made again
+            Service.Log($"Failed to load the list of generated obstacle maps: {ex}");
         }
 
         LoadMaps(World.CurrentZone, World.CurrentCFCID);
@@ -296,6 +324,9 @@ public sealed class ObstacleMapManager : IDisposable
         ClearTempMap();
         _entries.Clear();
         _offGround = null;
+        // what went wrong in the last zone says nothing about this one
+        if (_generationTask is { IsCompleted: true })
+            _generationTask = null;
         if (Database.Entries.TryGetValue(ZoneKey(zoneId, cfcId), out var entries))
         {
             foreach (var e in entries)
@@ -400,7 +431,7 @@ public sealed class ObstacleMapManager : IDisposable
             if (grid is not { } g)
                 return; // its map of the zone isn't ready yet
 
-            var margin = radius > gridRadius ? WalkableMap.Margin : 0;
+            var margin = radius > gridRadius || !writeToFile ? WalkableMap.Margin : 0;
             var map = await Task.Run(() =>
             {
                 var built = WalkableMap.Build(g.Origin, g.Size, g.Heights, centerWorld, margin, name);

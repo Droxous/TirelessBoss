@@ -16,6 +16,14 @@ public static class WalkableMap
     /// <summary>How far the character's own height may be from that of the ground.</summary>
     private const float MaxOffset = 2;
 
+    /// <summary>On which sides the map ends because the ground does. Where it was cut off, its bounds end earlier.</summary>
+    public static AIHints.Edges EdgesOf(ObstacleMapDatabase.Entry entry, Bitmap data)
+    {
+        const float same = CellSize / 2;
+        var (width, height) = (data.Width * data.PixelSize, data.Height * data.PixelSize);
+        return new(entry.MinBounds.X < entry.Origin.X + same, entry.MaxBounds.X > entry.Origin.X + width - same, entry.MinBounds.Z < entry.Origin.Z + same, entry.MaxBounds.Z > entry.Origin.Z + height - same);
+    }
+
     /// <summary>Everything counts as an obstacle that can't be walked to from the given place. Null when there is no ground at it.</summary>
     /// <param name="heights">Row by row, NaN where nobody can stand.</param>
     /// <param name="margin">Taken off on each side where the ground goes on behind the grid.</param>

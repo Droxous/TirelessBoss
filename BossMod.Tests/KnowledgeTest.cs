@@ -12,6 +12,40 @@ public sealed class KnowledgeTest
         return learner;
     }
 
+    [TestMethod]
+    public void An_attack_that_became_harmless_is_forgotten_as_deadly()
+    {
+        var memory = new AttackMemory();
+        memory.ObserveDamage(1, false, 90, 100);
+        for (var i = 0; i < 11; ++i)
+            memory.ObserveDamage(1, false, 5 + i, 100); // could be a shield
+        Assert.AreEqual(0.9f, memory.ExpectedShare(1, false));
+        memory.ObserveDamage(1, false, 10, 100);
+        Assert.AreEqual(0.15f, memory.ExpectedShare(1, false)!.Value, 0.001f);
+
+        memory.ObserveDamage(1, false, 90, 100);
+        for (var i = 0; i < 20; ++i)
+            memory.ObserveDamage(1, false, i % 4 == 3 ? 89 : 10, 100); // some of them are as hard as ever
+        Assert.IsTrue(memory.ExpectedShare(1, false) > 0.8f);
+    }
+
+    [TestMethod]
+    public void Distance_that_makes_no_difference_is_forgotten()
+    {
+        Assert.IsTrue(RaidwideStudy.Disproves(20, default, [new(new(0, 5), true, 0.2f), new(new(0, 25), true, 0.18f)]));
+        Assert.IsFalse(RaidwideStudy.Disproves(20, default, [new(new(0, 5), true, 0.9f), new(new(0, 25), true, 0.18f)]));
+        Assert.IsFalse(RaidwideStudy.Disproves(20, default, [new(new(0, 5), true, 0.2f), new(new(0, 18), true, 0.18f)])); // nobody was far away
+    }
+
+    [TestMethod]
+    public void The_end_of_a_way_counts_once()
+    {
+        List<System.Numerics.Vector3> way(params float[] at) => [.. at.Select(x => new System.Numerics.Vector3(x, 0, 0))];
+        CollectionAssert.AreEqual(way(0, 5, 9), QuestBattle.QuestBattle.WithoutRepeatedEnd(way(0, 5, 9, 9)));
+        CollectionAssert.AreEqual(way(0, 9), QuestBattle.QuestBattle.WithoutRepeatedEnd(way(0, 9)));
+        CollectionAssert.AreEqual(way(3), QuestBattle.QuestBattle.WithoutRepeatedEnd(way(3)));
+    }
+
     private static AttackMemory Remembered()
     {
         var memory = new AttackMemory();
@@ -101,7 +135,7 @@ public sealed class KnowledgeTest
         for (var i = 0; i < 100; ++i)
             memory.ObserveDamage(1, false, 45000, 100000);
         Assert.AreEqual(0.45f, memory.ExpectedShare(1, false)!.Value, 0.02f);
-        for (var i = 0; i < 100; ++i)
+        for (var i = 0; i < 10; ++i)
             memory.ObserveDamage(1, false, 5000, 100000); // with a shield
         Assert.AreEqual(0.45f, memory.ExpectedShare(1, false)!.Value, 0.02f);
     }
