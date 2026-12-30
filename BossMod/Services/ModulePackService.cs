@@ -21,7 +21,7 @@ public sealed class ModulePackService(IDalamudPluginInterface dalamud, IPluginLo
         {
             // assemblies from parent
             // TODO: doc page says you can return null here to make these load from the parent context, but that doesn't seem to work for me
-            if (assemblyName.Name == "BossMod")
+            if (assemblyName.Name == typeof(ModulePackService).Assembly.GetName().Name)
                 return typeof(ModulePackService).Assembly;
             if (assemblyName.Name == "Dalamud")
                 return typeof(IDalamudPluginInterface).Assembly;

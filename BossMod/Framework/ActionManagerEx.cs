@@ -172,7 +172,7 @@ public sealed unsafe class ActionManagerEx(
         foreach (var e in source.ActionsToExecute.Entries)
             if (e.Action.Type == ActionType.Spell && !e.Manual && filter(e.Action))
                 _recommendationQueue.Entries.Add(e);
-        return _recommendationQueue.FindBest(ws, player, ws.Client.Cooldowns, EffectiveAnimationLock, source, _animLockTweak.DelayEstimate, _dismountTweak.AutoDismountEnabled);
+        return _recommendationQueue.FindBest(ws, player, ws.Client.Cooldowns, EffectiveAnimationLock, source, _animLockTweak.DelayEstimate, _dismountTweak.AutoDismountEnabled, guard: false);
     }
 
     public Vector3? GetWorldPosUnderCursor()

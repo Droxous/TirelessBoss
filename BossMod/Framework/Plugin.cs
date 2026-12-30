@@ -32,7 +32,7 @@ public enum Keys
 
 public class Plugin(IDalamudPluginInterface dalamud) : HostedPlugin(dalamud)
 {
-    public string Name => "Boss Mod";
+    public string Name => "Tireless Boss";
 
     public override HostedPluginOptions ConfigureOptions() => new() { UseMediatorService = true };
     public override void ConfigureContainer(ContainerBuilder containerBuilder)
@@ -62,11 +62,10 @@ public class Plugin(IDalamudPluginInterface dalamud) : HostedPlugin(dalamud)
         {
             var dalamud = scope.Resolve<IDalamudPluginInterface>();
 
-            var configRoot = new ConfigRoot(dalamud.ConfigFile);
-            configRoot.PreviousAssemblyVersion = configRoot.AssemblyVersion;
-            configRoot.AssemblyVersion = Assembly.GetExecutingAssembly().GetName().Version!;
+            var bossModStorage = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "vbm");
+            BossModCompat.ImportOnFirstStart(dalamud.ConfigFile, GetStorageDir(), bossModStorage, scope.Resolve<IPluginLog>());
 
-            return configRoot;
+            return new ConfigRoot(dalamud.ConfigFile) { AssemblyVersion = Assembly.GetExecutingAssembly().GetName().Version! };
         }).SingleInstance();
 
         // global plugin state stuff
@@ -82,12 +81,12 @@ public class Plugin(IDalamudPluginInterface dalamud) : HostedPlugin(dalamud)
         containerBuilder.RegisterType<ZoneModuleManager>().InstancePerLifetimeScope();
         containerBuilder.RegisterType<AIHintsBuilder>().InstancePerLifetimeScope();
         containerBuilder.RegisterType<AIHints>().InstancePerLifetimeScope();
+        containerBuilder.RegisterSingletonSelf<Survival.SurvivalGuard>();
         containerBuilder.RegisterType<ConfigUI>().InstancePerLifetimeScope().WithAttributeFiltering();
 
         containerBuilder.RegisterSingletonSelfAndInterfaces<DtrService>();
         containerBuilder.RegisterSingletonSelfAndInterfaces<IpcService>();
         containerBuilder.RegisterSingletonSelfAndInterfaces<TickService>().WithAttributeFiltering();
-        containerBuilder.RegisterSingletonSelfAndInterfaces<UploadService>();
 
         containerBuilder.RegisterBuildCallback(scope =>
         {
@@ -111,12 +110,12 @@ public class Plugin(IDalamudPluginInterface dalamud) : HostedPlugin(dalamud)
             Service.Shadowcast = scope.Resolve<IShadowcast>();
             Service.BitmapDirectory = scope.ResolveKeyed<DirectoryInfo>(Keys.BitmapDirectory);
 
-            Service.WindowSystem = scope.Resolve<IWindowSystemFactory>().Create("vbm");
+            Service.WindowSystem = scope.Resolve<IWindowSystemFactory>().Create("TirelessBoss");
         });
     }
     public override void ConfigureServices(IServiceCollection serviceCollection) { }
 
-    public static string GetStorageDir() => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "vbm");
+    public static string GetStorageDir() => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TirelessBoss");
 
     public virtual void ConfigureExtra(ContainerBuilder containerBuilder)
     {

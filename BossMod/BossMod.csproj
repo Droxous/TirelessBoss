@@ -2,6 +2,12 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <Import Project="..\Common.targets" />
 
+  <PropertyGroup>
+    <!-- the assembly is named after the plugin, namespaces stay as they are in Boss Mod so that presets, plans and modules keep working -->
+    <AssemblyName>TirelessBoss</AssemblyName>
+    <RootNamespace>BossMod</RootNamespace>
+  </PropertyGroup>
+
   <PropertyGroup Condition="'$(Configuration)' == 'Debug'">
     <OutputType>Exe</OutputType>
   </PropertyGroup>

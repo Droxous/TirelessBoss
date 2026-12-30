@@ -24,11 +24,11 @@ internal sealed class SlashCommandService(
     BossModuleManager bossmod
 ) : IHostedService, IDisposable
 {
-    private readonly SlashCommandProvider _slashCmd = new(commandManager, "/vbm");
+    private readonly SlashCommandProvider _slashCmd = new(commandManager, "/tboss");
 
     Task IHostedService.StartAsync(CancellationToken cancellationToken)
     {
-        _slashCmd.SetSimpleHandler("show boss mod settings UI", () => mediator.Publish(new OpenSettingsWindow()));
+        _slashCmd.SetSimpleHandler("open the Tireless Boss window", () => mediator.Publish(new OpenSettingsWindow()));
         _slashCmd.AddSubcommand("r").SetSimpleHandler("show/hide replay management window", () => mediator.Publish(new ToggleWindow(typeof(ReplayManagementWindow))));
         RegisterAutorotationSlashCommands(_slashCmd.AddSubcommand("ar"));
         RegisterAISlashCommands(_slashCmd.AddSubcommand("ai"));
@@ -53,7 +53,7 @@ internal sealed class SlashCommandService(
             bitmaps.Paused = false;
         });
 
-        _slashCmd.AddSubcommand("macro").SetSimpleHandler("enables VBM action queue inside macros (by default, any actions used in macros bypass the queue)", () =>
+        _slashCmd.AddSubcommand("macro").SetSimpleHandler("enables the action queue inside macros (by default, any actions used in macros bypass the queue)", () =>
         {
             unsafe
             {
@@ -63,7 +63,7 @@ internal sealed class SlashCommandService(
                     Service.ChatMessage("That command doesn't do anything unless it's inside a macro.");
             }
         });
-        _slashCmd.AddSubcommand("macro-off").SetSimpleHandler("disables VBM action queue inside a macro, if it has been enabled previously", () =>
+        _slashCmd.AddSubcommand("macro-off").SetSimpleHandler("disables the action queue inside a macro, if it has been enabled previously", () =>
         {
             unsafe
             {
@@ -82,7 +82,9 @@ internal sealed class SlashCommandService(
         _slashCmd.AddSubcommand("helpme").SetSimpleHandler("gather diagnostic information", HelpMe);
 
         _slashCmd.Register();
-        _slashCmd.RegisterAlias("/vbmai", "ai"); // TODO: deprecated
+        // other plugins and macros control Boss Mod through these; they stay free if Boss Mod itself is installed
+        _slashCmd.RegisterAlias("/vbm");
+        _slashCmd.RegisterAlias("/vbmai", "ai");
 
         return Task.CompletedTask;
     }
@@ -255,7 +257,7 @@ internal sealed class SlashCommandService(
             return true;
         }
 
-        Service.ChatMessage("Usage: /vbm select-plan # or /vbm select-plan <name>");
+        Service.ChatMessage("Usage: /tboss select-plan # or /tboss select-plan <name>");
         return true;
     }
 
@@ -337,7 +339,7 @@ internal sealed class SlashCommandService(
 
         var i = 0;
 
-        diag.AppendLine($"VBM {typeof(TickService).Assembly.GetName().Version}");
+        diag.AppendLine($"Tireless Boss {typeof(TickService).Assembly.GetName().Version}");
         diag.AppendLine($"current zone: {worldstateGlobal.CurrentZone}/{worldstateGlobal.CurrentCFCID}");
 
         var player = worldstateGlobal.Party.Player();

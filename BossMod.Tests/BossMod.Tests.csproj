@@ -11,6 +11,7 @@
   <PropertyGroup>
     <!-- FIXME when Pictomancy -> KTK -> ImageSharp is updated -->
     <NuGetAudit>false</NuGetAudit>
+    <NoWarn>$(NoWarn);MSTEST0037</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

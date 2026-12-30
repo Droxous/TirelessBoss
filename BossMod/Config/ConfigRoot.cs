@@ -7,8 +7,7 @@ namespace BossMod;
 public sealed class ConfigRoot : IDisposable
 {
     public Event Modified = new();
-    public Version AssemblyVersion = new(); // we use this to show newly added config options
-    public Version PreviousAssemblyVersion = new();
+    public Version AssemblyVersion = new(); // version that saved the settings
     record LazyNode(ConfigNode Node, EventSubscription OnModified);
     private readonly Dictionary<Type, LazyNode?> _nodes = []; // node is null if the type has been registered but the node has never been loaded before
 
@@ -144,7 +143,7 @@ public sealed class ConfigRoot : IDisposable
         List<string> result = [];
         if (numRanges == 0)
         {
-            result.Add("Usage: /vbm cfg <config-type> <field> <value>");
+            result.Add("Usage: /tboss cfg <config-type> <field> <value>");
             result.Add("Both config-type and field can be shortened. Valid config-types:");
             foreach (var t in _nodes.Keys)
                 result.Add($"- {t.Name}");
@@ -179,7 +178,7 @@ public sealed class ConfigRoot : IDisposable
             }
             else if (numRanges == 1)
             {
-                result.Add("Usage: /vbm cfg <config-type> <field> <value>");
+                result.Add("Usage: /tboss cfg <config-type> <field> <value>");
                 result.Add($"Valid fields for {matchingNodes[0].GetType().Name}:");
                 foreach (var f in matchingNodes[0].GetType().GetFields().Where(f => f.GetCustomAttribute<PropertyDisplayAttribute>() != null))
                     result.Add($"- {f.Name}");

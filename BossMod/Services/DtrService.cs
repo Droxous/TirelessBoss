@@ -19,9 +19,9 @@ internal sealed class DtrService(RotationModuleManager manager, IDtrBar dtrBar, 
     private readonly AIConfig aiConfig = Service.Config.Get<AIConfig>();
     private readonly DtrConfig dtrConfig = Service.Config.Get<DtrConfig>();
     private readonly List<(string, IDtrBarEntry)> _autorotEntries = [];
-    private readonly IDtrBarEntry _arEntry = dtrBar.Get("vbm-ar");
-    private readonly IDtrBarEntry _aiEntry = dtrBar.Get("vbm-ai");
-    private readonly IDtrBarEntry _statsEntry = dtrBar.Get("vbm-stats");
+    private readonly IDtrBarEntry _arEntry = dtrBar.Get("TirelessBoss-presets");
+    private readonly IDtrBarEntry _aiEntry = dtrBar.Get("TirelessBoss-ai");
+    private readonly IDtrBarEntry _statsEntry = dtrBar.Get("TirelessBoss-stats");
     private bool _wantOpenPopup;
     private string? _popupFor;
 
@@ -69,7 +69,7 @@ internal sealed class DtrService(RotationModuleManager manager, IDtrBar dtrBar, 
             _autorotEntries.Clear();
             foreach (var p in dtrConfig.ShowPresets)
             {
-                var newEntry = dtrBar.Get($"vbm-ar-{p}");
+                var newEntry = dtrBar.Get($"TirelessBoss-preset-{p}");
                 newEntry.Shown = true;
                 newEntry.OnClick = ev => OnPresetClick(ev, p);
                 newEntry.Tooltip = $"Left click: toggle preset; right click: open settings menu";
@@ -83,7 +83,7 @@ internal sealed class DtrService(RotationModuleManager manager, IDtrBar dtrBar, 
 
         _arEntry.Shown = dtrConfig.ShowAutorot != DtrConfig.DtrStatus.None;
         var (icon, name) = manager.Presets.Count == 0 ? (BitmapFontIcon.SwordSheathed, "Idle") : manager.IsForceDisabled ? (BitmapFontIcon.SwordSheathed, "Disabled") : (BitmapFontIcon.SwordUnsheathed, $"{manager.Presets.Count} active");
-        Payload prefix = dtrConfig.ShowAutorot == DtrConfig.DtrStatus.TextOnly ? new TextPayload("vbm: ") : new IconPayload(icon);
+        Payload prefix = dtrConfig.ShowAutorot == DtrConfig.DtrStatus.TextOnly ? new TextPayload("Boss: ") : new IconPayload(icon);
         _arEntry.Text = new SeString(prefix, new TextPayload(name));
 
         _aiEntry.Shown = dtrConfig.ShowAI;
@@ -96,11 +96,11 @@ internal sealed class DtrService(RotationModuleManager manager, IDtrBar dtrBar, 
 
         if (_wantOpenPopup && manager.Player != null)
         {
-            ImGui.OpenPopup("vbm_dtr_menu");
+            ImGui.OpenPopup("tboss_dtr_menu");
             _wantOpenPopup = false;
         }
 
-        using var popup = ImRaii.Popup("vbm_dtr_menu");
+        using var popup = ImRaii.Popup("tboss_dtr_menu");
         if (popup)
             DrawPopup();
     }

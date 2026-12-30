@@ -36,6 +36,7 @@ public sealed unsafe class MovementOverride(
 
     public bool IsMoving() => ActualMove != default;
     public bool IsMoveRequested() => UserMove != default;
+    public bool TurningChangesCourse => !_legacyMode && IsMoveRequested();
 
     public bool IsForceUnblocked() => _tweaksConfig.MoveEscapeHatch switch
     {

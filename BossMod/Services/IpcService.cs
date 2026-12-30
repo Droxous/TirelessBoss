@@ -28,6 +28,13 @@ internal sealed class IpcService(
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
+        // the names stay those of Boss Mod, so that plugins like AutoDuty and Tireless work with this one unchanged
+        if (BossModCompat.RunningOriginal(dalamud) is { } original)
+        {
+            logger.Warning($"{original} is running too, leaving its IPC alone");
+            return;
+        }
+
         Register("HasModuleByDataId", (uint dataId) => BossModuleRegistry.FindByOID(dataId) != null);
         // 'save' argument is deprecated
         Register("Configuration", (IReadOnlyList<string> args, bool save) => config.ConsoleCommand(string.Join(' ', args)));

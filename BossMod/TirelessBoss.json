@@ -1,0 +1,10 @@
+{
+  "Author": "Droxous, based on Boss Mod by veyn, xan and contributors",
+  "Name": "Tireless Boss",
+  "InternalName": "TirelessBoss",
+  "Punchline": "Everything Boss Mod does, and it gets you out of the circle.",
+  "Description": "Boss fight radar, rotations, cooldown plans and automatic movement, based on Boss Mod.\n\nOn top of that it watches how long you have until a mechanic hits. While you run from one, it holds everything that would turn you back to the boss or root you, on every job, and starts attacking again the moment you are safe. It steps out of the circle when time runs out and back in afterwards, learns the shapes of unknown attacks, warns about head markers and tells you what killed you.",
+  "RepoUrl": "https://github.com/Droxous/TirelessBoss",
+  "IconUrl": "https://github.com/Droxous/TirelessBoss/releases/latest/download/icon.png",
+  "Tags": [ "boss", "mechanics", "radar", "rotation", "combat" ]
+}

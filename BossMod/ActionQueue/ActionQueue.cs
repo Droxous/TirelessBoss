@@ -9,6 +9,7 @@
 public sealed class ActionQueue
 {
     private readonly ActionTweaksConfig _config = Service.Config.Get<ActionTweaksConfig>();
+    private readonly Survival.SurvivalConfig _survival = Service.Config.Get<Survival.SurvivalConfig>();
 
     public readonly record struct Entry(ActionID Action, Actor? Target, float Priority, float Expire, float Delay, float CastTime, float PositionLock, Vector3 TargetPos, Angle? FacingAngle, bool Manual, bool Force);
 
@@ -42,7 +43,7 @@ public sealed class ActionQueue
     public void Clear() => Entries.Clear();
     public void Push(ActionID action, Actor? target, float priority, float expire = float.MaxValue, float delay = 0, float castTime = 0, float positionLock = 0, Vector3 targetPos = default, Angle? facingAngle = null, bool manual = false, bool forced = false) => Entries.Add(new(action, target, priority, expire, delay, castTime, positionLock, targetPos, facingAngle, manual, forced));
 
-    public Entry FindBest(WorldState ws, Actor player, ReadOnlySpan<Cooldown> cooldowns, float animationLock, AIHints hints, float instantAnimLockDelay, bool allowDismount)
+    public Entry FindBest(WorldState ws, Actor player, ReadOnlySpan<Cooldown> cooldowns, float animationLock, AIHints hints, float instantAnimLockDelay, bool allowDismount, bool guard = true)
     {
         Entries.SortByReverse(e => (e.Priority, -e.Expire));
         Entry best = default;
@@ -63,6 +64,13 @@ public sealed class ActionQueue
 
             if (candidate.CastTime + candidate.PositionLock > hints.EffectiveMaxCastTime)
                 continue; // this action can't be finished in time, look for something else
+
+            if (guard && Survival.ActionGuard.Check(candidate, def, player, hints, _survival) is var hold and not Survival.HoldReason.None)
+            {
+                if (hints.HeldAction.Reason == Survival.HoldReason.None)
+                    hints.HeldAction = (candidate.Action, hold);
+                continue; // it would keep the player in danger, look for something that doesn't
+            }
 
             var startDelay = Math.Max(Math.Max(candidate.Delay, animationLock), def.ReadyIn(cooldowns, ws.Client.DutyActions));
 

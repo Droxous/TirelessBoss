@@ -80,11 +80,13 @@ public sealed class SlashCommandProvider(ICommandManager commandManager, string 
         commandManager.AddHandler(rootCommand, new CommandInfo(OnCommand) { HelpMessage = string.Join("\n", BuildHelp(true)) });
     }
 
-    public void RegisterAlias(string alias, string prefix)
+    public void RegisterAlias(string alias, string prefix = "")
     {
-        var handler = Subcommands[prefix];
-        commandManager.AddHandler(alias, new CommandInfo((cmd, args) => handler.Execute(args)) { HelpMessage = $"alias for {rootCommand} {prefix}" });
-        _aliases.Add(alias);
+        SlashCommandHandler handler = prefix.Length > 0 ? Subcommands[prefix] : this;
+        var info = new CommandInfo((cmd, args) => handler.Execute(args)) { HelpMessage = $"alias for {rootCommand} {prefix}".TrimEnd() };
+        // only remember what was really added, otherwise we would remove another plugin's command later
+        if (!commandManager.Commands.ContainsKey(alias) && commandManager.AddHandler(alias, info))
+            _aliases.Add(alias);
     }
 
     private void OnCommand(string cmd, string args)
