@@ -44,6 +44,30 @@ Don't run it together with Boss Mod or BossModReborn: both would press buttons a
 
 Other plugins find it under the same names as Boss Mod (`BossMod.*`).
 
+## Calls for a plugin that fights
+
+These are new compared to Boss Mod, and their names start with `BossMod.` too. Times are in seconds, and the largest `float` means that nothing is known. All of them have to be called from the main thread.
+
+| Call | What it does |
+|---|---|
+| `Rotation.TakeOver(string owner) → bool` | The caller presses the buttons from now on. Has to be repeated within three seconds, once a second is fine. False if somebody else has the fight |
+| `Rotation.GiveBack(string owner) → bool` | The rotations here may go on |
+| `Rotation.TakenOverBy() → string?` | Who has the fight |
+| `Rotation.SetPositional(string owner, int side, bool now) → bool` | Which side of the target the next attack wants: 0 any, 1 flank, 2 rear, 3 front |
+| `Survival.GetDanger() → (int level, float timeToHit, float slack, bool leaving, bool movesPlayer, float expectedShare)` | Levels: 0 safe, 1 can't be avoided, 2 time to spare, 3 leave now, 4 too late. The share is how much of the full health the hit takes, -1 if unknown |
+| `Survival.ShouldHold(uint skill, ulong target, float castTime) → int` | 0 go, 1 roots you, 2 cast too long, 3 turns you back, 4 back in reach soon, 5 no actions allowed, 6 forbidden target |
+| `Hints.NextDamageIn`, `NextRaidwideDamageIn`, `NextTankbusterDamageIn`, `NextSharedDamageIn → float` | The next big hits |
+| `Hints.NextDamageType → int` | 0 unknown, 1 tankbuster, 2 raidwide, 3 shared |
+| `Hints.GetPredictedDamage`, `GetTargets`, `GetDebuffs → string` | Lists as JSON |
+| `Hints.GetCleanseTargets → List<ulong>` | Who has to be cleansed |
+| `Hints.GetTargetPriority(ulong target) → int?` | Below 0: -1 pointless, -2 invincible, -3 better not, -4 forbidden |
+| `Hints.ForcedTargetID → ulong` | The target that the fight asks for, or 0 |
+| `Hints.MaxCastTime`, `SpecialModeIn → float`, `SpecialModeType → int` | Limits of the fight, such as Pyretic |
+| `Hints.PositionSafeFor(Vector3 position) → float` | How long a spot stays safe, for example before a jump |
+| `Hints.IsRotationSafe(float radians, float seconds) → bool` | Whether looking there is safe for that long |
+| `Timeline.NextRaidwideIn`, `NextTankbusterIn`, `NextDowntimeIn`, `NextDowntimeEndIn`, `NextVulnerableIn`, `NextVulnerableEndIn → float` | From the timeline of the boss, if it has one |
+| `Timeline.IsDowntime`, `IsVulnerable → bool` | The same for now |
+
 ## What was taken out
 
 - The upload of replays to the makers of Boss Mod. Replays stay on your computer.

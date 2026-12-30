@@ -18,6 +18,9 @@ internal sealed class IpcService(
     RotationModuleManager autorotation,
     ObstacleMapManager obstacles,
     IMovementOverride movement,
+    FightControl control,
+    SurvivalGuard survival,
+    WorldState ws,
     IPluginLog logger,
     ConfigRoot config,
     SurvivalGuard guard,
@@ -69,13 +72,21 @@ internal sealed class IpcService(
             .SelectMany(p => p.Modules)
             .Select(m => m.Type);
         Register("Rotation.GetActiveModules", () => activeAutorotModules(true).Select(t => t.FullName ?? t.Name).ToList());
-        Register("Rotation.IsAutorotationActive", () => activeAutorotModules(true).Any(t => t.Namespace != "BossMod.Autorotation.MiscAI"));
+        Register("Rotation.IsAutorotationActive", () => !control.Applies(autorotation.Player) && activeAutorotModules(true).Any(t => t.Namespace != "BossMod.Autorotation.MiscAI"));
         Register("Rotation.IsAutoTargetActive", () => activeAutorotModules(false).Any(t => t.FullName == "BossMod.Autorotation.MiscAI.AutoTarget"));
+
+        // for a plugin that does the fighting; TakeOver has to be repeated at least every few seconds
+        Register("Rotation.TakeOver", (string owner) => control.TakeOver(owner));
+        Register("Rotation.GiveBack", (string owner) => control.GiveBack(owner));
+        Register("Rotation.TakenOverBy", () => control.Owner);
+        Register("Rotation.SetPositional", (string owner, int positional, bool imminent) => control.SetPositional(owner, positional, imminent));
 
         Register("Rotation.ActionTweaks.IsManualQueueEnabled", () => tweaksConfig.UseManualQueue);
         Register("Rotation.ActionTweaks.IsSmartTargetingEnabled", () => tweaksConfig.UseManualQueue && tweaksConfig.SmartTargets);
         Register("Rotation.ActionTweaks.IsPreventMovingWhileCastingEnabled", () => tweaksConfig.PreventMovingWhileCasting);
         Register("Rotation.ActionTweaks.IsMoveEscapeHatchHeld", movement.IsForceUnblocked);
+
+        RegisterFightInfo();
 
         Register("AI.IsEnabled", () => aiConfig.Enabled);
         Register("AI.IsAutoTargetEnabled", () => aiConfig.Enabled && !aiConfig.ForbidActions);
@@ -271,6 +282,45 @@ internal sealed class IpcService(
         RegisterOwn("IsInDanger", () => guard.Danger.InDanger);
         RegisterOwn("GetDeathCount", () => recap.Count);
         RegisterOwn("GetLastDeath", () => recap.Deaths is [var last, ..] ? DeathRecap.Summary(last) : "");
+    }
+
+    private void RegisterFightInfo()
+    {
+        var hints = autorotation.Hints;
+        var info = new FightInfo(ws, hints, survival, tweaksConfig, config.Get<SurvivalConfig>(), serOptions);
+
+        Register("Survival.GetDanger", () => info.Danger);
+        Register("Survival.ShouldHold", (uint spell, ulong target, float castTime) => (int)info.ShouldHold(spell, target, castTime));
+
+        Register("Hints.NextDamageIn", () => info.NextDamageIn());
+        Register("Hints.NextDamageType", () => info.NextDamageType);
+        Register("Hints.NextRaidwideDamageIn", () => info.NextDamageIn(AIHints.PredictedDamageType.Raidwide));
+        Register("Hints.NextTankbusterDamageIn", () => info.NextDamageIn(AIHints.PredictedDamageType.Tankbuster));
+        Register("Hints.NextSharedDamageIn", () => info.NextDamageIn(AIHints.PredictedDamageType.Shared));
+        Register("Hints.GetPredictedDamage", () => info.PredictedDamage);
+        Register("Hints.GetCleanseTargets", () => info.CleanseTargets);
+        Register("Hints.GetDebuffs", () => info.Debuffs);
+        Register("Hints.GetTargets", () => info.Targets);
+        Register("Hints.GetTargetPriority", (ulong target) => info.TargetPriority(target));
+        Register("Hints.ForcedTargetID", () => hints.ForcedTarget?.InstanceID ?? 0ul);
+        Register("Hints.MaxCastTime", () => hints.MaxCastTime);
+        Register("Hints.SpecialModeIn", () => info.SpecialModeIn);
+        Register("Hints.SpecialModeType", () => (int)hints.ImminentSpecialMode.mode);
+        Register("Hints.PositionSafeFor", (Vector3 position) => info.PositionSafeFor(position));
+        Register("Hints.IsRotationSafe", (float radians, float withinSeconds) => info.IsRotationSafe(radians, withinSeconds));
+
+        // only known for bosses with a module that has a timeline
+        void transition(string name, StateMachine.StateHint hint) => Register(name, () => info.SecondsUntil(autorotation.Bossmods.ActiveModule?.StateMachine.NextTransitionWithFlag(hint) ?? DateTime.MaxValue));
+        transition("Timeline.NextRaidwideIn", StateMachine.StateHint.Raidwide);
+        transition("Timeline.NextTankbusterIn", StateMachine.StateHint.Tankbuster);
+        transition("Timeline.NextDowntimeIn", StateMachine.StateHint.DowntimeStart);
+        transition("Timeline.NextDowntimeEndIn", StateMachine.StateHint.DowntimeEnd);
+        transition("Timeline.NextVulnerableIn", StateMachine.StateHint.VulnerableStart);
+        transition("Timeline.NextVulnerableEndIn", StateMachine.StateHint.VulnerableEnd);
+
+        PlanExecution.StateData? state() => autorotation.Planner is { Module.StateMachine.ActiveState: not null } planner && planner.Module == autorotation.Bossmods.ActiveModule ? planner.FindCurrentStateData() : null;
+        Register("Timeline.IsDowntime", () => state()?.Downtime.Active ?? false);
+        Register("Timeline.IsVulnerable", () => state()?.Vulnerable.Active ?? false);
     }
 
     public Task StopAsync(CancellationToken cancellationToken)

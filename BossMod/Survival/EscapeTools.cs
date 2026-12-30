@@ -44,6 +44,10 @@ public static class EscapeTools
         [Class.PCT] = [T(PCT.AID.Smudge, Kind.Forward, 15)],
     };
 
+    // these stay with whoever moves the character
+    public static bool IsForMovement(ActionID action)
+        => action == A(ClassShared.AID.ArmsLength) || action == A(ClassShared.AID.Surecast) || Movement.Values.Any(tools => tools.Any(t => t.Action == action));
+
     public enum Size
     {
         Small, // short cooldown, fine for every hit
