@@ -28,6 +28,10 @@ internal sealed class AutoBitmapService(
     private readonly ICallGateSubscriber<bool> isReady = dalamud.GetIpcSubscriber<bool>("vnavmesh.Nav.IsReady");
     private readonly ICallGateSubscriber<Vector3, float, bool, bool> isPointOnMesh = dalamud.GetIpcSubscriber<Vector3, float, bool, bool>("vnavmesh.Query.Mesh.IsPointOnMesh");
 
+    // Tireless Navigation doesn't tell beforehand whether its map is ready and whether we stand on it, so it isn't asked on every frame
+    private static readonly TimeSpan RequestInterval = TimeSpan.FromSeconds(2);
+    private DateTime nextRequest;
+
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         framework.Update += Update;
@@ -82,30 +86,14 @@ internal sealed class AutoBitmapService(
                 return;
         }
 
-        try
+        if (obstacles.UsesTirelessNavigation)
         {
-            if (!isReady.InvokeFunc())
+            if (DateTime.UtcNow < nextRequest)
                 return;
+            nextRequest = DateTime.UtcNow + RequestInterval;
         }
-        catch (IpcNotReadyError ex)
+        else if (!IsReadyForVnavmesh(player))
         {
-            logger.Warning(ex, "vnav is not loaded, pausing");
-            Paused = true;
-            LastException = ex;
-            return;
-        }
-
-        try
-        {
-            // if player is standing on a little rock or at the edge of accessible ground, we want to avoid generating a bitmap every frame which just overwrites an existing one
-            if (!isPointOnMesh.InvokeFunc(player.PosRot.XYZ(), 2, true))
-                return;
-        }
-        catch (IpcNotReadyError ex)
-        {
-            logger.Warning(ex, "vnav is too old, must be >=1.2.3.8 to support auto generation");
-            Paused = true;
-            LastException = ex;
             return;
         }
 
@@ -118,6 +106,35 @@ internal sealed class AutoBitmapService(
             logger.Warning(ex, "Unable to generate an obstacle map, pausing");
             Paused = true;
             LastException = ex;
+        }
+    }
+
+    private bool IsReadyForVnavmesh(Actor player)
+    {
+        try
+        {
+            if (!isReady.InvokeFunc())
+                return false;
+        }
+        catch (IpcNotReadyError ex)
+        {
+            logger.Warning(ex, "vnav is not loaded, pausing");
+            Paused = true;
+            LastException = ex;
+            return false;
+        }
+
+        try
+        {
+            // if player is standing on a little rock or at the edge of accessible ground, we want to avoid generating a bitmap every frame which just overwrites an existing one
+            return isPointOnMesh.InvokeFunc(player.PosRot.XYZ(), 2, true);
+        }
+        catch (IpcNotReadyError ex)
+        {
+            logger.Warning(ex, "vnav is too old, must be >=1.2.3.8 to support auto generation");
+            Paused = true;
+            LastException = ex;
+            return false;
         }
     }
 
