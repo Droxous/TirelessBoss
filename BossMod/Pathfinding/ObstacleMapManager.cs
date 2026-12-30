@@ -1,5 +1,6 @@
 using Autofac.Features.AttributeFilters;
 using Dalamud.Plugin.Ipc;
+using Dalamud.Plugin.Ipc.Exceptions;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Reflection;
@@ -352,7 +353,21 @@ public sealed class ObstacleMapManager : IDisposable
     // vnavmesh makes complete maps itself. Tireless Navigation answers for it too, but not this call; it tells the height of the ground instead
     private ICallGateSubscriber<Vector3, string, float, Vector3, Vector3, (Vector3, Vector3)> BuildBitmap => field ??= Service.PluginInterface.GetIpcSubscriber<Vector3, string, float, Vector3, Vector3, (Vector3, Vector3)>("vnavmesh.Nav.BuildBitmapBounded");
     private ICallGateSubscriber<Vector3, float, float, CancellationToken, Task<(Vector2 Origin, int Size, float[] Heights)?>> GetGrid => field ??= Service.PluginInterface.GetIpcSubscriber<Vector3, float, float, CancellationToken, Task<(Vector2 Origin, int Size, float[] Heights)?>>("MappingTheRealm.GetWalkableGrid");
+    private ICallGateSubscriber<Vector3, float, float, float, CancellationToken, Task<(Vector2 Origin, int Size, float[] Heights)?>> GetTurnedGrid => field ??= Service.PluginInterface.GetIpcSubscriber<Vector3, float, float, float, CancellationToken, Task<(Vector2 Origin, int Size, float[] Heights)?>>("MappingTheRealm.GetWalkableGrid");
     public bool UsesTirelessNavigation => !BuildBitmap.HasFunction && GetGrid.HasFunction;
+
+    // since Tireless Navigation 2.12 the grid can be turned, which older versions don't know
+    private Task<(Vector2 Origin, int Size, float[] Heights)?> AskForGrid(Vector3 center, float radius)
+    {
+        try
+        {
+            return GetTurnedGrid.InvokeFunc(center, radius, WalkableMap.CellSize, 0, CancellationToken.None);
+        }
+        catch (IpcLengthMismatchError)
+        {
+            return GetGrid.InvokeFunc(center, radius, WalkableMap.CellSize, CancellationToken.None);
+        }
+    }
 
     public bool GenerateMap(Vector3 centerWorld, float radius, bool writeToFile, bool insertAtFront)
     {
@@ -427,7 +442,7 @@ public sealed class ObstacleMapManager : IDisposable
             var key = CurrentKey();
             var name = writeToFile ? GeneratePersistentMapName() : Path.GetRandomFileName() + ".bmp";
             var gridRadius = Math.Min(radius, WalkableMap.MaxRadius);
-            var grid = await Service.Framework.RunOnTick(() => GetGrid.InvokeFunc(centerWorld, gridRadius, WalkableMap.CellSize, CancellationToken.None), delayTicks: 1).ConfigureAwait(false);
+            var grid = await Service.Framework.RunOnTick(() => AskForGrid(centerWorld, gridRadius), delayTicks: 1).ConfigureAwait(false);
             if (grid is not { } g)
                 return; // its map of the zone isn't ready yet
 
