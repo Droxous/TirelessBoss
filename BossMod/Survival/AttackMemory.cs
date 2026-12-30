@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text.Json.Serialization;
 
 namespace BossMod.Survival;
 
@@ -20,21 +21,40 @@ public sealed class AttackMemory(FileInfo? store = null)
         public bool IsPlausible => Enum.IsDefined(Kind) && Distance is > 0 and <= MaxPush && Near is >= 0 and <= MaxPush;
     }
 
+    // where a debuff came off: at an object, or at a spot of the arena if there was nothing
+    // State: what the object looked like then; Dwell: how many seconds it took at least
+    public readonly record struct CurePlace(uint Object, ushort State, uint Zone, float X, float Z, float Dwell, int Seen = 1, int Failed = 0)
+    {
+        [JsonIgnore] public bool IsPlausible => (Object != 0 || Zone != 0) && float.IsFinite(X) && float.IsFinite(Z) && Dwell is >= 0 and <= MaxDwell && Seen is > 0 and <= MaxSeen && Failed is >= 0 and <= MaxSeen;
+        [JsonIgnore] public bool IsTrusted => Seen > Failed && (Object != 0 || Seen >= 2); // a spot without anything on it can be a coincidence
+
+        public bool IsSame(in CurePlace other) => Object != 0 ? Object == other.Object : other.Object == 0 && Zone == other.Zone && new WDir(X - other.X, Z - other.Z).LengthSq() < SameSpot * SameSpot;
+    }
+
     public sealed class Content
     {
         // the largest share of the full health that it took, by action; tanks take a lot less, so they are kept apart
         public Dictionary<uint, float> Damage { get; init; } = [];
         public Dictionary<uint, float> TankDamage { get; init; } = [];
         public Dictionary<uint, Push> Pushes { get; init; } = [];
+        public Dictionary<uint, List<CurePlace>> Cures { get; init; } = []; // by status
+        public Dictionary<uint, uint> Covers { get; init; } = []; // behind which object an attack doesn't reach
+        public Dictionary<uint, float> Falloffs { get; init; } = []; // at which distance an attack stops hurting a lot
     }
 
     public const int MaxEntries = 5000;
     private const float MaxPush = 60;
     private const float MaxShare = 20;
+    public const float MaxDwell = 15;
+    private const int MaxSeen = 1000;
+    private const int MaxPlaces = 8;
+    private const float SameSpot = 3;
+    private const float MaxFalloff = 60;
 
     private bool _modified;
 
-    public int Count => Known.Damage.Count + Known.TankDamage.Count + Known.Pushes.Count;
+    public int Count => Known.Damage.Count + Known.TankDamage.Count + Known.Pushes.Count + Known.Covers.Count + Known.Falloffs.Count + CureCount;
+    public int CureCount => Known.Cures.Values.Sum(places => places.Count);
     public Content Known { get; } = Clean(Store.Load<Content>(store));
 
     // the share of the full health; null if it never hit anybody yet
@@ -42,6 +62,67 @@ public sealed class AttackMemory(FileInfo? store = null)
         => (tank ? Known.TankDamage : Known.Damage).TryGetValue(action, out var share) ? share : null;
 
     public Push? PushOf(uint action) => Known.Pushes.TryGetValue(action, out var push) ? push : null;
+
+    public uint? CoverFrom(uint action) => Known.Covers.TryGetValue(action, out var cover) ? cover : null;
+    public float? FalloffOf(uint action) => Known.Falloffs.TryGetValue(action, out var distance) ? distance : null;
+    public List<CurePlace> CuresOf(uint status) => Known.Cures.TryGetValue(status, out var places) ? places : [];
+
+    // it killed without showing damage
+    public void ObserveKill(uint action, bool tank) => Raise(tank ? Known.TankDamage : Known.Damage, action, MaxShare);
+
+    public bool IsKiller(uint action) => Known.Damage.GetValueOrDefault(action) >= MaxShare;
+
+    // somebody survived it after all; the real damage is learned again
+    public void NoKiller(uint action) => _modified |= Known.Damage.Remove(action);
+
+    public void ObserveCover(uint action, uint cover)
+    {
+        if (cover == 0 || Known.Covers.TryGetValue(action, out var known) && known == cover || Known.Covers.Count >= MaxEntries)
+            return;
+        Known.Covers[action] = cover;
+        _modified = true;
+    }
+
+    public void NoCover(uint action) => _modified |= Known.Covers.Remove(action);
+
+    public void ObserveFalloff(uint action, float distance)
+    {
+        distance = MathF.Round(distance, 1);
+        // somebody stood closer and was fine, or the first time was too optimistic
+        if (distance is not (> 0 and <= MaxFalloff) || Known.Falloffs.TryGetValue(action, out var known) && known == distance || Known.Falloffs.Count >= MaxEntries)
+            return;
+        Known.Falloffs[action] = distance;
+        _modified = true;
+    }
+
+    public void ObserveCure(uint status, in CurePlace place)
+    {
+        if (!place.IsPlausible || !Known.Cures.ContainsKey(status) && Known.Cures.Count >= MaxEntries)
+            return;
+        var places = Known.Cures.TryGetValue(status, out var known) ? known : Known.Cures[status] = [];
+        for (var i = 0; i < places.Count; ++i)
+        {
+            if (!places[i].IsSame(place))
+                continue;
+            places[i] = places[i] with { State = place.State, Dwell = Math.Min(places[i].Dwell, place.Dwell), Seen = Math.Min(places[i].Seen + 1, MaxSeen) };
+            _modified = true;
+            return;
+        }
+        if (places.Count < MaxPlaces)
+        {
+            places.Add(place);
+            _modified = true;
+        }
+    }
+
+    // stood there long enough and nothing happened
+    public void CureFailed(uint status, CurePlace place)
+    {
+        if (!Known.Cures.TryGetValue(status, out var places) || places.FindIndex(p => p.IsSame(place)) is var i && i < 0)
+            return;
+        places[i] = places[i] with { Failed = Math.Min(places[i].Failed + 1, MaxSeen) };
+        _modified = true;
+    }
 
     public void ObserveDamage(uint action, bool tank, int amount, uint maxHP)
     {
@@ -69,6 +150,16 @@ public sealed class AttackMemory(FileInfo? store = null)
         foreach (var (action, push) in other.Pushes)
             if (!Known.Pushes.ContainsKey(action)) // what we have seen ourselves counts more
                 ObservePush(action, push);
+        foreach (var (action, cover) in other.Covers)
+            if (!Known.Covers.ContainsKey(action))
+                ObserveCover(action, cover);
+        foreach (var (action, distance) in other.Falloffs)
+            if (!Known.Falloffs.ContainsKey(action))
+                ObserveFalloff(action, distance);
+        foreach (var (status, places) in other.Cures)
+            foreach (var place in places)
+                if (!CuresOf(status).Any(p => p.IsSame(place)))
+                    ObserveCure(status, place);
     }
 
     public AttackMemory Copy()
@@ -91,6 +182,9 @@ public sealed class AttackMemory(FileInfo? store = null)
         Known.Damage.Clear();
         Known.TankDamage.Clear();
         Known.Pushes.Clear();
+        Known.Cures.Clear();
+        Known.Covers.Clear();
+        Known.Falloffs.Clear();
         _modified = true;
         Save();
     }
@@ -112,7 +206,10 @@ public sealed class AttackMemory(FileInfo? store = null)
         {
             Damage = Shares(content.Damage),
             TankDamage = Shares(content.TankDamage),
-            Pushes = (content.Pushes ?? []).Where(p => p.Value.IsPlausible).Take(MaxEntries).ToDictionary()
+            Pushes = (content.Pushes ?? []).Where(p => p.Value.IsPlausible).Take(MaxEntries).ToDictionary(),
+            Covers = (content.Covers ?? []).Where(c => c.Value != 0).Take(MaxEntries).ToDictionary(),
+            Falloffs = (content.Falloffs ?? []).Where(f => f.Value is > 0 and <= MaxFalloff).Take(MaxEntries).ToDictionary(),
+            Cures = (content.Cures ?? []).Where(c => c.Value != null).Take(MaxEntries).Select(c => (c.Key, Places: c.Value.Where(p => p.IsPlausible).Take(MaxPlaces).ToList())).Where(c => c.Places.Count > 0).ToDictionary(c => c.Key, c => c.Places)
         };
 
         static Dictionary<uint, float> Shares(Dictionary<uint, float>? shares) => (shares ?? []).Where(d => d.Value is > 0 and <= MaxShare).Take(MaxEntries).ToDictionary();

@@ -17,6 +17,8 @@ All of this works on every job, whether you play yourself or let a rotation do i
 - **It never turns you back into a mechanic.** While you leave one, everything that would turn you to the boss, root you or take too long to cast waits. Weak ranged attacks of melee jobs and tanks, like Piercing Talon, wait until you are out, and also if you are back in reach within about a second. Buffs, defensive skills and heals go on.
 - **It goes just outside the circle.** It attacks until the last moment that is still safe, walks to the nearest safe spot that is close to your target, and goes back in when it is over, to the flank or rear if your next attack needs it. If more mechanics follow, it picks a spot that you can leave in time for those as well. It never moves you while you steer yourself.
 - **It gets you out when walking is too slow.** Sprint and the movement skills of your job, but only if they land in a safe spot. If the hit can't be avoided, it uses a defensive skill that fits how hard the attack hit before. Right before a knockback into danger it uses Arm's Length or Surecast.
+- **It gets rid of debuffs that kill.** The game's own texts say what a debuff does, so Doom, curses, deadly stacks, Pyretic or freezing are recognised in every fight. A few seconds before time runs out, it walks you to the spot that takes the debuff off. It learns these spots by watching you and your group, so the first time somebody has to find it, unless something in the arena lights up.
+- **It knows which attacks kill.** It remembers what killed somebody before and compares it with the health you have left. Deadly attacks are left earlier, interrupted if possible, and go before everything else if no spot is safe from all of them.
 - **It detects more in fights without a module.** It knows the real width of over 2,000 cones and the safe middle of over 700 rings, collected from supported fights, and learns the rest by watching who gets hit. It predicts attacks that advance in steps and reads spread, stack and tankbuster markers.
 - **It avoids what a module doesn't know.** New attacks with a visible indicator are avoided in supported fights too.
 - **It tells you what killed you.** The death recap shows the last hits, how long the area had been marked, how far safety was and what would have helped. Every death can be watched again on the radar, with the safe spot marked.
@@ -85,7 +87,7 @@ tools/build.sh
 
 This makes `out/latest.zip`. A new version in `Common.targets` with a section in `CHANGELOG.md` is released as soon as it is on `main`.
 
-`tools/collect-knowledge.py` collects the shapes and markers in `BossMod/Data` again. `tools/check-upstream.sh` lists what is new in Boss Mod.
+`tools/collect-knowledge.py` collects the shapes, markers, puddles and enrages in `BossMod/Data` again. `tools/check-upstream.sh` lists what is new in Boss Mod.
 
 ## License
 

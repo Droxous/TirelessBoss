@@ -11,6 +11,8 @@ public sealed class DeathRecapTest
     public void The_advice_names_the_most_useful_reason()
     {
         var death = new DeathRecap.Death(World.Now, "", [Hit], 100000);
+        var doomed = death with { Debuff = ("Doom", new(AfflictionKind.RunsOut, Cure.Healed, true), false) };
+        Assert.AreEqual("Doom ran out and killed you. It goes away when you are healed to full health.", DeathRecap.Summary(doomed));
         StringAssert.Contains(DeathRecap.Advice(death with { StoodInDanger = true, Warning = 3, Missing = 2 }), "marked for 3.0 seconds");
         StringAssert.Contains(DeathRecap.Advice(death with { StoodInDanger = true, WasCasting = true }), "casting");
         StringAssert.Contains(DeathRecap.Advice(death with { Hits = [Hit with { HPBefore = 20000 }] }), "20% health");

@@ -13,6 +13,7 @@ public sealed class DeathRecap : IDisposable
         public bool WasCasting { get; init; }
         public ActionID LastAction { get; init; }
         public float LastActionAgo { get; init; }
+        public (string Name, Affliction What, bool SpotKnown)? Debuff { get; init; } // what killed by running out
         public string? Clip { get; set; } // the file to watch it again, as soon as it is written
 
         public Hit? Killer => Hits.Count > 0 ? Hits[^1] : null;
@@ -26,20 +27,24 @@ public sealed class DeathRecap : IDisposable
     private readonly WorldState _ws;
     private readonly SurvivalGuard _guard;
     private readonly DeathClips? _clips;
+    private readonly AIHints? _hints;
     private readonly SurvivalConfig _config = Service.Config.Get<SurvivalConfig>();
     private readonly EventSubscriptions _subscriptions;
     private readonly List<Hit> _hits = [];
     private DateTime _dangerSince;
     private DateTime _dangerSeen;
     private float _missing;
+    private AfflictionReport _debuff;
+    private DateTime _debuffSeen;
     private bool _casting;
     private (ActionID Action, DateTime At) _lastAction;
 
     public List<Death> Deaths { get; } = []; // latest first
     public int Count { get; private set; } // since the start, also those that are no longer kept
 
-    public DeathRecap(WorldState ws, SurvivalGuard guard, DeathClips? clips = null)
+    public DeathRecap(WorldState ws, SurvivalGuard guard, DeathClips? clips = null, AIHints? hints = null)
     {
+        _hints = hints;
         _clips = clips;
         _ws = ws;
         _guard = guard;
@@ -56,6 +61,8 @@ public sealed class DeathRecap : IDisposable
     public void Update()
     {
         _clips?.Update();
+        if (_hints?.Affliction is { IsSet: true, What: { Deadly: true, Kind: AfflictionKind.RunsOut } } debuff)
+            (_debuff, _debuffSeen) = (debuff, _ws.CurrentTime);
         var danger = _guard.Danger;
         if (danger.InDanger)
         {
@@ -92,11 +99,14 @@ public sealed class DeathRecap : IDisposable
             return;
 
         var known = _dangerSeen.AddSeconds(RecentDanger) >= _ws.CurrentTime;
+        // the debuff is gone by the time the death shows up, but it was there until its very end
+        var ranOut = _debuff.IsSet && _debuffSeen.AddSeconds(RecentDanger) >= _ws.CurrentTime && _debuff.EndsAt < _ws.FutureTime(0.5f);
         var death = new Death(_ws.CurrentTime, PlaceName(), [.. _hits], actor.HPMP.MaxHP)
         {
             StoodInDanger = known,
             Warning = known ? (float)(_dangerSeen - _dangerSince).TotalSeconds : 0,
             Missing = known ? _missing : 0,
+            Debuff = ranOut ? (_debuff.Name, _debuff.What, _debuff.Spot != null) : null,
             WasCasting = known && _casting,
             LastAction = _lastAction.Action,
             LastActionAgo = _lastAction.At == default ? 0 : (float)(_ws.CurrentTime - _lastAction.At).TotalSeconds,
@@ -121,7 +131,7 @@ public sealed class DeathRecap : IDisposable
     public static string Summary(Death death) => $"{Headline(death)} {Advice(death)}";
 
     public static string Headline(Death death)
-        => death.Killer is { } hit ? $"{Describe(hit)} killed you with {hit.Amount:N0} damage." : "You died without a direct hit, most likely from damage over time or a fall.";
+        => death.Debuff is { } debuff ? $"{debuff.Name} ran out and killed you." : death.Killer is { } hit ? $"{Describe(hit)} killed you with {hit.Amount:N0} damage." : "You died without a direct hit, most likely from damage over time or a fall.";
 
     public static string Describe(in Hit hit)
     {
@@ -139,6 +149,18 @@ public sealed class DeathRecap : IDisposable
     // what to do differently next time, from most to least useful
     public static string Advice(Death death)
     {
+        if (death.Debuff is { } debuff)
+        {
+            return debuff.What.Cure switch
+            {
+                Cure.Healed => "It goes away when you are healed to full health.",
+                Cure.Cleansed => "Esuna takes it off.",
+                Cure.GetHit => "A certain attack of the enemy takes it off, so you have to let it hit you.",
+                _ when debuff.SpotKnown => "The spot that takes it off was marked, but you didn't get there in time.",
+                Cure.Touch => "It comes off at something in the arena. The plugin remembers the spot as soon as it sees somebody get rid of it.",
+                _ => "The game doesn't say how it comes off. The plugin remembers it as soon as it sees somebody get rid of it."
+            };
+        }
         if (death.StoodInDanger && death.WasCasting)
             return $"You were casting in an area that was about to be hit, {death.Missing:f1} yalms from safety.";
         if (death.StoodInDanger)

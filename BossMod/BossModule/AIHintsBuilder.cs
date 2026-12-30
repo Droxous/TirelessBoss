@@ -8,6 +8,9 @@ namespace BossMod;
 public sealed class AIHintsBuilder : IDisposable
 {
     public const float RaidwideSize = 30;
+    private const float DiesWithin = 1.5f; // the death shows up a moment after the attack
+    private const float SmallestObstacle = 1;
+    private const int MaxObstacles = 24;
     public const float MaxError = 2000f / 65535f; // TODO: this should really be handled by the rasterization itself...
 
     private readonly SmartRotationConfig _gazeConfig = Service.Config.Get<SmartRotationConfig>();
@@ -26,6 +29,9 @@ public sealed class AIHintsBuilder : IDisposable
     private readonly StepPredictor _steps = new();
     private readonly ShapeLearner _learner;
     private readonly AttackMemory _memory;
+    private readonly DebuffWatch _debuffs;
+    private readonly Dictionary<ulong, (Actor Caster, Lumina.Excel.Sheets.Action Data)> _activeEverywhere = []; // attacks that reach the whole arena
+    private readonly List<(ActorCastEvent Event, DateTime At)> _landed = []; // hits that may turn out to have killed somebody
     private readonly Dictionary<ulong, (Actor Caster, AttackMemory.Push Push, AOEShape? Shape, bool SingleTarget)> _activePushes = [];
     private readonly SurvivalConfig _survival = Service.Config.Get<SurvivalConfig>();
     private readonly Dictionary<ulong, (Actor Caster, Actor? Target, AOEShape Shape)> _activeGazes = [];
@@ -82,7 +88,7 @@ public sealed class AIHintsBuilder : IDisposable
         3967,
     ];
 
-    public AIHintsBuilder(WorldState ws, BossModuleManager bmm, ZoneModuleManager zmm, Pathfinding.ObstacleMapManager obstacles, ShapeLearner? learner = null, AttackMemory? memory = null)
+    public AIHintsBuilder(WorldState ws, BossModuleManager bmm, ZoneModuleManager zmm, Pathfinding.ObstacleMapManager obstacles, ShapeLearner? learner = null, AttackMemory? memory = null, Func<uint, Affliction?>? lookup = null)
     {
         _ws = ws;
         _bmm = bmm;
@@ -90,12 +96,14 @@ public sealed class AIHintsBuilder : IDisposable
         Obstacles = obstacles;
         _learner = learner ?? new();
         _memory = memory ?? new();
+        _debuffs = new(ws, _memory, _survival, lookup);
         _subscriptions = new
         (
             ws.Actors.CastStarted.Subscribe(OnCastStarted),
             ws.Actors.CastFinished.Subscribe(OnCastFinished),
             ws.Actors.CastEvent.Subscribe(OnCastEvent),
             ws.Actors.IconAppeared.Subscribe(OnIconAppeared),
+            ws.Actors.IsDeadChanged.Subscribe(OnDied),
             ws.CurrentZoneChanged.Subscribe(_ => ForgetFight()),
             ws.Client.ActiveFateChanged.Subscribe(_ => _activeFateBounds = null)
         );
@@ -104,6 +112,7 @@ public sealed class AIHintsBuilder : IDisposable
     public void Dispose()
     {
         _subscriptions.Dispose();
+        _debuffs.Dispose();
         _learner.Save();
         _memory.Save();
     }
@@ -115,6 +124,8 @@ public sealed class AIHintsBuilder : IDisposable
         _studied.Clear();
         _activeRaidwides.Clear();
         _activePushes.Clear();
+        _activeEverywhere.Clear();
+        _landed.Clear();
         _learner.Save();
         _memory.Save();
     }
@@ -160,6 +171,19 @@ public sealed class AIHintsBuilder : IDisposable
                 CalculateAutoHints(hints, player, true);
                 _zmm.ActiveModule?.CalculateAIHints(playerSlot, player, hints);
             }
+            var debuffs = activeModule?.Info?.StatusIDType;
+            bool isKnown(uint id) => debuffs != null && Enum.IsDefined(debuffs, id);
+            if (!_ws.IsPvPArea)
+                _debuffs.Update(hints, player, activeModule != null, isKnown);
+            if (activeModule != null && _survival.WatchDebuffs)
+                AddDeadlyDebuffs(hints, isKnown);
+            AddLethal(hints, player);
+            if (_survival.StudyRaidwides)
+                AddWaysOut(hints, player, activeModule);
+            if (_survival.AvoidPuddles)
+                AddPuddles(hints, activeModule);
+            if (hints.ImminentSpecialMode is { mode: AIHints.SpecialMode.MustMove } move && move.activation <= _ws.FutureTime(0.5f))
+                hints.MaxCastTime = 0;
         }
         hints.Normalize();
     }
@@ -277,14 +301,39 @@ public sealed class AIHintsBuilder : IDisposable
         }
 
         foreach (var gaze in _activeGazes.Values)
-        {
-            var target = gaze.Target?.Position ?? gaze.Caster.CastInfo!.LocXZ;
-            var rot = gaze.Caster.CastInfo!.Rotation;
-            var finishAt = _ws.FutureTime(gaze.Caster.CastInfo.RemainingTime);
-            if (gaze.Shape.Check(player.Position, target, rot))
-                hints.ForbiddenDirections.Add((Angle.FromDirection(target - player.Position), 45.Degrees(), finishAt));
-        }
+            AddGaze(hints, player, gaze);
 
+        AddPartyDebuffs(hints);
+    }
+
+    private void AddGaze(AIHints hints, Actor player, (Actor Caster, Actor? Target, AOEShape Shape) gaze)
+    {
+        var target = gaze.Target?.Position ?? gaze.Caster.CastInfo!.LocXZ;
+        var rot = gaze.Caster.CastInfo!.Rotation;
+        var finishAt = _ws.FutureTime(gaze.Caster.CastInfo.RemainingTime);
+        if (gaze.Shape.Check(player.Position, target, rot))
+            hints.ForbiddenDirections.Add((Angle.FromDirection(target - player.Position), 45.Degrees(), finishAt));
+    }
+
+    // healers should also hear about the ones that the module leaves out
+    private void AddDeadlyDebuffs(AIHints hints, Func<uint, bool> isKnown)
+    {
+        foreach (var (slot, ally) in _ws.Party.WithSlot())
+        {
+            foreach (var s in ally.Statuses)
+            {
+                if (s.ID == 0 || s.SourceID == ally.InstanceID || _debuffs.Look(s.ID) is not { Deadly: true, Kind: AfflictionKind.RunsOut } what || isKnown(s.ID))
+                    continue;
+                if (what.Cure == Cure.Cleansed && ally.PendingDispels.Count == 0)
+                    hints.SetCleanseDeadline(slot, s.ExpireAt);
+                else if (what.Cure == Cure.Healed && ally.PendingHPRaw < ally.HPMP.MaxHP)
+                    hints.SetDoomDeadline(slot, s.ExpireAt);
+            }
+        }
+    }
+
+    private void AddPartyDebuffs(AIHints hints)
+    {
         foreach (var (slot, ally) in _ws.Party.WithSlot())
         {
             if (ally.IsDead || !ally.IsTargetable)
@@ -301,7 +350,7 @@ public sealed class AIHintsBuilder : IDisposable
                 if (NoHealStatuses.Contains(s.ID))
                     hints.SetNoHealDuration(slot, s.ExpireAt);
 
-                if (!bene && s.ID == 1769)
+                if (!bene && s.ID != 0 && (s.ID == 1769 || s.SourceID != ally.InstanceID && _debuffs.Look(s.ID) is { Deadly: true, Cure: Cure.Healed }))
                     hints.SetDoomDeadline(slot, s.ExpireAt);
             }
         }
@@ -336,6 +385,74 @@ public sealed class AIHintsBuilder : IDisposable
         foreach (var (caster, aoe) in _activeAOEs)
             if (_telegraphed.Contains(caster) && aoe.Caster.CastInfo is { } cast && !Enum.IsDefined(known, cast.Action.ID))
                 AddCast(hints, player, caster);
+        foreach (var gaze in _activeGazes.Values)
+            if (gaze.Caster.CastInfo is { } cast && !Enum.IsDefined(known, cast.Action.ID))
+                AddGaze(hints, player, gaze);
+    }
+
+    // attacks that kill the player with the health they have now, according to what was seen before
+    private void AddLethal(AIHints hints, Actor player)
+    {
+        if (!_survival.RespectLethal)
+            return;
+        var health = (float)(player.HPMP.CurHP + player.HPMP.Shield) / Math.Max(1, player.HPMP.MaxHP);
+        foreach (var caster in _ws.Actors)
+        {
+            if (caster.CastInfo is not { EventHappened: false } cast || !cast.IsSpell() || cast.RemainingTime <= 0 || !IsValidEnemy(caster))
+                continue;
+            var enrage = Knowledge.IsEnrage(cast.Action.ID);
+            if (!enrage && !(_memory.ExpectedShare(cast.Action.ID, player.Role == Role.Tank) >= health))
+                continue;
+            var data = Service.LuminaRow<Lumina.Excel.Sheets.Action>(cast.Action.ID);
+            var single = data?.CastType == 1;
+            if (!enrage && single && cast.TargetID != player.InstanceID)
+                continue;
+            (Actor Caster, Lumina.Excel.Sheets.Action Data) wide = default;
+            var everybody = !single && _activeEverywhere.TryGetValue(caster.InstanceID, out wide);
+            if (everybody && !enrage && !player.Position.InCircle(cast.LocXZ, wide.Data.EffectRange))
+                continue;
+            hints.LethalHits.Add(new(caster.InstanceID, cast.Action, _ws.FutureTime(cast.RemainingTime)) { Everybody = everybody || enrage, AtPlayer = single && !enrage, Enrage = enrage, Interruptible = cast.Interruptible });
+            if (cast.Interruptible && hints.FindEnemy(caster) is { } enemy)
+                enemy.ShouldBeInterrupted = true;
+            if (single && !enrage && _ws.Party.FindSlot(player.InstanceID) is >= 0 and var slot && _bmm.DrawnModule?.StateMachine.ActivePhase == null)
+                hints.AddPredictedDamage(BitMask.Build(slot), _ws.FutureTime(cast.RemainingTime), AIHints.PredictedDamageType.Tankbuster);
+        }
+    }
+
+    // attacks that reach everybody: behind an obstacle or far enough away, if that is what saved somebody before
+    private void AddWaysOut(AIHints hints, Actor player, BossModule? module)
+    {
+        foreach (var (caster, data) in _activeEverywhere.Values)
+        {
+            if (caster.CastInfo is not { } cast || module?.Info?.ActionIDType is { } known && Enum.IsDefined(known, data.RowId))
+                continue;
+            var (origin, at) = (cast.LocXZ, _ws.FutureTime(cast.RemainingTime));
+            if (_memory.FalloffOf(data.RowId) is { } distance)
+                hints.AddForbiddenZone(ShapeDistance.Circle(origin, distance), at, caster.InstanceID);
+
+            var cover = _memory.CoverFrom(data.RowId);
+            // if nothing is known and it kills anyway, there is nothing to lose by hiding
+            if (cover == null && !hints.LethalHits.Any(h => h.Source == caster.InstanceID && !h.Enrage))
+                continue;
+            var obstacles = Obstacle(caster).Where(o => (cover == null || o.OID == cover) && (o.Position - origin).LengthSq() > 1).ToList();
+            if (obstacles.Count is > 0 and <= MaxObstacles)
+                hints.AddForbiddenZone(RaidwideStudy.Exposed(origin, obstacles), at, caster.InstanceID);
+        }
+    }
+
+    // things that stand around and are large enough to hide behind
+    private IEnumerable<RaidwideStudy.Obstacle> Obstacle(Actor caster)
+        => _ws.Actors.Where(a => a != caster && a.Type == ActorType.Enemy && !a.IsAlly && !a.IsDead && a.OID != caster.OID && a.CastInfo == null && a.TargetID == 0 && a.HitboxRadius >= SmallestObstacle && a.LastFrameMovement.LengthSq() < 0.0001f)
+            .Select(a => new RaidwideStudy.Obstacle(a.OID, a.Position, a.HitboxRadius));
+
+    // modules bring their own puddles, so only the ones they have never heard of are missing
+    private void AddPuddles(AIHints hints, BossModule? module)
+    {
+        if (module != null && (!_survival.AvoidUnknownCasts || module.Info?.ObjectIDType == null))
+            return;
+        foreach (var a in _ws.Actors)
+            if (a.Type == ActorType.EventObj && a.EventState != 7 && Knowledge.Puddle(a.OID) is { } radius && (module == null || !Enum.IsDefined(module.Info!.ObjectIDType!, a.OID)))
+                hints.AddForbiddenZone(ShapeDistance.Circle(a.Position, radius), default, a.InstanceID);
     }
 
     private void AddMarkers(AIHints hints, Actor player)
@@ -400,6 +517,59 @@ public sealed class AIHintsBuilder : IDisposable
         }
     }
 
+    // an attack that kills without showing how much damage it did; only if nothing else can have been it
+    private void OnDied(Actor actor)
+    {
+        if (!_survival.LearnAttacks || !actor.IsDead || _ws.Party.FindSlot(actor.InstanceID) < 0)
+            return;
+        var hits = _landed.Where(h => h.At.AddSeconds(DiesWithin) > _ws.CurrentTime && h.Event.Targets.Any(t => t.ID == actor.InstanceID)).ToList();
+        if (hits is not [var only] || hits.Any(h => _memory.ExpectedShare(h.Event.Action.ID, actor.Role == Role.Tank) >= 1))
+            return;
+        // damage that is shown was remembered already, and a debuff that ran out has nothing to do with the last hit
+        if (Damage(only.Event, actor.InstanceID) == 0 && !actor.Statuses.Any(s => s.ID != 0 && _debuffs.Look(s.ID)?.Deadly == true))
+            _memory.ObserveKill(only.Event.Action.ID, actor.Role == Role.Tank);
+    }
+
+    // whoever is still standing after an attack that is supposed to kill proves that wrong; tanks have skills that don't let them die
+    private void ForgetLanded()
+    {
+        while (_landed.Count > 0 && _landed[0].At.AddSeconds(DiesWithin) < _ws.CurrentTime)
+        {
+            var ev = _landed[0].Event;
+            _landed.RemoveAt(0);
+            if (_memory.IsKiller(ev.Action.ID) && ev.Targets.Any(t => _ws.Party.FindSlot(t.ID) >= 0 && _ws.Actors.Find(t.ID) is { IsDead: false, Role: not Role.Tank, HPMP.CurHP: > 0 }))
+                _memory.NoKiller(ev.Action.ID);
+        }
+    }
+
+    private static int Damage(ActorCastEvent ev, ulong target)
+    {
+        var damage = 0;
+        foreach (var t in ev.Targets)
+            if (t.ID == target)
+                foreach (var effect in t.Effects)
+                    if (!effect.AtSource && effect.Type is ActionEffectType.Damage or ActionEffectType.BlockedDamage or ActionEffectType.ParriedDamage)
+                        damage += effect.DamageHealValue;
+        return damage;
+    }
+
+    // who got away from an attack that reaches everybody, and where did they stand?
+    private void StudyRaidwide(Actor caster, ActorCastEvent ev, Lumina.Excel.Sheets.Action data)
+    {
+        var origin = ev.MainTargetID == caster.InstanceID ? caster.Position : ev.TargetXZ;
+        var witnesses = _ws.Party.WithoutSlot(excludeAlliance: true).Where(p => !p.IsDead && p.IsTargetable && p.Role != Role.Tank && p.Position.InCircle(origin, data.EffectRange))
+            .Select(p => new RaidwideStudy.Witness(p.Position, ev.Targets.Any(t => t.ID == p.InstanceID), (float)Damage(ev, p.InstanceID) / Math.Max(1, p.HPMP.MaxHP))).ToList();
+        if (witnesses.Count < 2)
+            return;
+        // it reached somebody behind what was supposed to protect them
+        if (_memory.CoverFrom(ev.Action.ID) is { } known && Obstacle(caster).Any(o => o.OID == known && witnesses.Any(w => w.Hit && RaidwideStudy.Covers(o, origin, w.Position))))
+            _memory.NoCover(ev.Action.ID);
+        if (RaidwideStudy.FindCover(origin, witnesses, [.. Obstacle(caster)]) is { } cover)
+            _memory.ObserveCover(ev.Action.ID, cover);
+        else if (RaidwideStudy.FindFalloff(origin, witnesses) is { } distance)
+            _memory.ObserveFalloff(ev.Action.ID, distance);
+    }
+
     private bool IsValidEnemy(Actor actor) => actor is { Type: ActorType.Enemy or ActorType.Helper, IsAlly: false };
 
     private void OnCastStarted(Actor actor)
@@ -412,6 +582,13 @@ public sealed class AIHintsBuilder : IDisposable
 
         if (_memory.PushOf(data.RowId) is { } push && actor.CastInfo.IsSpell())
             _activePushes[actor.InstanceID] = (actor, push, data.CastType is 2 or 5 && data.EffectRange >= RaidwideSize ? null : GuessShape(data, actor), data.CastType == 1);
+
+        // too large to walk out of; healers and tanks still want to know about it, and some of them have another way out
+        if (data.CastType is 2 or 5 && data.EffectRange >= RaidwideSize && actor.CastInfo.IsSpell() && data.VFX.RowId != 25)
+        {
+            _activeEverywhere[actor.InstanceID] = (actor, data);
+            _activeRaidwides[actor.InstanceID] = (actor, data.EffectRange, _ws.FutureTime(actor.CastInfo.RemainingTime));
+        }
 
         if (_hintConfig.OmenSetting == AIHintsConfig.OmenBehavior.OmenOnly && data.Omen.RowId == 0)
             return;
@@ -428,10 +605,6 @@ public sealed class AIHintsBuilder : IDisposable
             return;
         //if (data.Omen.Row == 0)
         //    return; // to consider: ignore aoes without omen, such aoes typically need a module to resolve...
-
-        // too large to walk out of; healers and tanks still want to know about it
-        if (data.CastType is 2 or 5 && data.EffectRange >= RaidwideSize)
-            _activeRaidwides[actor.InstanceID] = (actor, data.EffectRange, _ws.FutureTime(actor.CastInfo.RemainingTime));
 
         if (_hintConfig.OmenSetting != AIHintsConfig.OmenBehavior.AutomaticConservative && data.CastType is 2 or 5 && data.EffectRange >= RaidwideSize)
             return;
@@ -453,6 +626,7 @@ public sealed class AIHintsBuilder : IDisposable
         _telegraphed.Remove(actor.InstanceID);
         _activeRaidwides.Remove(actor.InstanceID);
         _activePushes.Remove(actor.InstanceID);
+        _activeEverywhere.Remove(actor.InstanceID);
     }
 
     private void OnCastEvent(Actor actor, ActorCastEvent ev)
@@ -461,7 +635,13 @@ public sealed class AIHintsBuilder : IDisposable
             return;
 
         if (_survival.LearnAttacks)
+        {
             Remember(ev);
+            ForgetLanded();
+            _landed.Add((ev, _ws.CurrentTime));
+            if (_survival.StudyRaidwides && Service.LuminaRow<Lumina.Excel.Sheets.Action>(ev.Action.ID) is { CastType: 2 or 5, EffectRange: >= (int)RaidwideSize } wide)
+                StudyRaidwide(actor, ev, wide);
+        }
 
         if (_survival.LearnShapes && _studied.Remove(actor.InstanceID, out var studied) && studied.Action == ev.Action)
         {

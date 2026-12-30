@@ -18,6 +18,7 @@ internal sealed class SurvivalPage(SurvivalGuard guard, ShapeLearner learner, At
         Widgets.Heading("Survival", "Keeps you alive on every job, whether you play yourself or let a rotation do it.");
         DrawAttacks();
         DrawContent();
+        DrawDeadly();
         DrawMovement();
         DrawTuning();
         DrawTools();
@@ -78,6 +79,22 @@ internal sealed class SurvivalPage(SurvivalGuard guard, ShapeLearner learner, At
             value = (SurvivalConfig.ModeFor)selected;
             c.Modified.Fire();
         }
+    }
+
+    private void DrawDeadly()
+    {
+        var c = _config;
+        Widgets.Section("Deadly debuffs and instant kills");
+        using var card = Widgets.Card();
+        Widgets.SwitchRow(c, ref c.WatchDebuffs, "Watch for dangerous debuffs", "Doom, Throttle, curses, stacks that kill, Pyretic, Acceleration Bomb, freezing and more. The game itself says what a debuff does, so this works in every fight.");
+        Widgets.SwitchRow(c, ref c.GoToCure, "Go where a debuff comes off", $"A few seconds before time runs out, the spot that takes it off counts as the only safe one. The plugin learns these spots by watching you and your group. {(memory.CureCount == 0 ? "None known yet." : $"{memory.CureCount} known so far.")}", c.WatchDebuffs);
+        Widgets.SwitchRow(c, ref c.GuessCure, "Try something that lit up if no spot is known", "Only for debuffs that kill, and only if nobody in your group can cleanse it.", c.WatchDebuffs && c.GoToCure);
+        Widgets.SwitchRow(c, ref c.CureMyself, "Take it off with your own skill", "Esuna, The Warden's Paean, or a big heal right before the end if full health is what it takes. Not while another plugin fights for you.", c.WatchDebuffs);
+        Widgets.SwitchRow(c, ref c.KeepMoving, "Keep moving when standing still would freeze you", "A few steps back and forth in a safe place while you don't steer.", c.WatchDebuffs && c.StepOut);
+        Widgets.SwitchRow(c, ref c.RespectLethal, "Take attacks that kill more seriously", "Leaves earlier and holds every attack that could keep you there. If no spot is safe from everything, it picks one that is at least safe from the deadly attack.");
+        Widgets.SwitchRow(c, ref c.InterruptLethal, "Interrupt casts that would kill you", "With Interject or Head Graze, if the game allows it. Not while another plugin fights for you.", c.RespectLethal);
+        if (guard.Debuff is { IsSet: true } debuff)
+            Widgets.CardText($"Right now: {debuff.Name}, {debuff.What.Todo}.", Theme.Current.Main);
     }
 
     private void DrawMovement()
@@ -158,13 +175,15 @@ internal sealed class SurvivalPage(SurvivalGuard guard, ShapeLearner learner, At
         Widgets.SwitchRow(c, ref c.LearnAttacks, "Remember how hard attacks hit", $"And how far they push, to plan for knockbacks in fights without a module. {(memory.Count == 0 ? "Nothing remembered yet." : $"{memory.Count} entries so far.")}");
         Widgets.SwitchRow(c, ref c.PredictSteps, "Attacks that move in steps", "Avoids where a row of explosions goes next. In fights without a module.");
         Widgets.SwitchRow(c, ref c.ReadMarkers, "Head markers", "Spread, stack and tankbuster markers. In fights without a module.");
+        Widgets.SwitchRow(c, ref c.AvoidPuddles, "Puddles", "Fire, poison and the like on the ground that is known from supported fights.");
+        Widgets.SwitchRow(c, ref c.StudyRaidwides, "Ways out of attacks that hit everybody", "Remembers whether people survived behind an obstacle or far away from the centre, and goes there the next time.");
     }
 
     private void DrawSharing()
     {
         Widgets.Section("Share what was learned");
         using var card = Widgets.Card();
-        Widgets.CardText("Copies the learned shapes, damage and knockbacks as text that you can send to a friend. It only has numbers of attacks in it, nothing about you or other players. Nothing is ever sent by itself.", Theme.TextMuted);
+        Widgets.CardText("Copies the learned shapes, damage, knockbacks and spots that take debuffs off as text that you can send to a friend. It only has numbers of the game in it, nothing about you or other players. Nothing is ever sent by itself.", Theme.TextMuted);
         if (Widgets.Button("Copy mine", icon: FontAwesomeIcon.Copy))
         {
             ImGui.SetClipboardText(SharedKnowledge.Export(learner, memory));
