@@ -1,6 +1,7 @@
 using BossMod.AI;
 using BossMod.Autorotation;
 using BossMod.Pathfinding;
+using BossMod.Survival;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using Microsoft.Extensions.Hosting;
@@ -19,6 +20,8 @@ internal sealed class IpcService(
     IMovementOverride movement,
     IPluginLog logger,
     ConfigRoot config,
+    SurvivalGuard guard,
+    DeathRecap recap,
     JsonSerializerOptions serOptions
 ) : IHostedService
 {
@@ -263,6 +266,11 @@ internal sealed class IpcService(
         Register("ObstacleMap.HasTempMap", obstacles.HasTempMap);
         Register("ObstacleMap.ClearTempMap", obstacles.ClearTempMap);
         Register("ObstacleMap.EvaluateTempMapQuality", obstacles.EvaluateTempMapQuality);
+
+        // these are not in Boss Mod, so they have a name of their own
+        RegisterOwn("IsInDanger", () => guard.Danger.InDanger);
+        RegisterOwn("GetDeathCount", () => recap.Count);
+        RegisterOwn("GetLastDeath", () => recap.Deaths is [var last, ..] ? DeathRecap.Summary(last) : "");
     }
 
     public Task StopAsync(CancellationToken cancellationToken)
@@ -271,9 +279,13 @@ internal sealed class IpcService(
         return Task.CompletedTask;
     }
 
-    private void Register<TRet>(string name, Func<TRet> func)
+    private void Register<TRet>(string name, Func<TRet> func) => RegisterAs("BossMod." + name, func);
+
+    private void RegisterOwn<TRet>(string name, Func<TRet> func) => RegisterAs("TirelessBoss." + name, func);
+
+    private void RegisterAs<TRet>(string name, Func<TRet> func)
     {
-        var p = dalamud.GetIpcProvider<TRet>("BossMod." + name);
+        var p = dalamud.GetIpcProvider<TRet>(name);
         p.RegisterFunc(func);
         _stopActions += p.UnregisterFunc;
     }
