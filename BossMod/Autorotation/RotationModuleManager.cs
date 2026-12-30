@@ -33,6 +33,7 @@ public sealed class RotationModuleManager : IDisposable
 
     public static readonly Preset ForceDisable = new(""); // empty preset, so if it's activated, rotation is force disabled
 
+    private readonly SightFinder _sight = new(IsBlocked);
     private readonly AIConfig _aiConfig = Service.Config.Get<AIConfig>();
 
     private Preset? PresetMultibox => Database.Presets.DefaultPresets.FirstOrDefault(p => p.Name == "VBM Multibox");
@@ -156,6 +157,8 @@ public sealed class RotationModuleManager : IDisposable
 
         // auto actions
         var target = Hints.ForcedTarget ?? WorldState.Actors.Find(Player?.TargetID ?? 0);
+        if (Player != null)
+            _sight.AddGoal(Hints, WorldState.CurrentTime, Player, target);
         var goalFor = Control?.Applies(Player) == true ? Player : null; // set if another plugin fights and the goal is still missing
         var othersFight = goalFor != null;
         foreach (var (slot, m) in _activeModules ?? [])
@@ -624,13 +627,16 @@ public sealed class RotationModuleManager : IDisposable
     // FIXME: shouldn't be using ffi stuff in this module
     private static bool HasLineOfSightFrom(WPos from, float sourceY, Actor target)
     {
-        var sourcePos = from.ToVec3(sourceY + 2);
-        var targetPos = target.Position.ToVec3(target.PosRot.Y + 2);
+        return !IsBlocked(from.ToVec3(sourceY + 2), target.Position.ToVec3(target.PosRot.Y + 2));
+    }
+
+    private static bool IsBlocked(Vector3 sourcePos, Vector3 targetPos)
+    {
         var offset = targetPos - sourcePos;
         var maxDist = offset.Length();
         if (maxDist <= 1e-3f)
-            return true;
+            return false;
         var direction = offset / maxDist;
-        return !BGCollisionModule.RaycastMaterialFilter(sourcePos, direction, out _, maxDist);
+        return BGCollisionModule.RaycastMaterialFilter(sourcePos, direction, out _, maxDist);
     }
 }
