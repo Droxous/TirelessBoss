@@ -86,9 +86,11 @@ internal sealed class AutoBitmapService(
                 return;
         }
 
+        // these maps are smaller, so in the open world there would be hundreds of them; there one for the running fight is enough
+        var keep = world.CurrentCFCID != 0 || !obstacles.UsesTirelessNavigation;
         if (obstacles.UsesTirelessNavigation)
         {
-            if (DateTime.UtcNow < nextRequest)
+            if (!keep && !player.InCombat || DateTime.UtcNow < nextRequest || obstacles.IsOffGround(player.PosRot.XYZ()))
                 return;
             nextRequest = DateTime.UtcNow + RequestInterval;
         }
@@ -99,7 +101,7 @@ internal sealed class AutoBitmapService(
 
         try
         {
-            obstacles.GenerateMap(player.PosRot.XYZ(), 2048, true, insertAtFront);
+            obstacles.GenerateMap(player.PosRot.XYZ(), 2048, keep, insertAtFront);
         }
         catch (Exception ex)
         {

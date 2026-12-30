@@ -27,6 +27,7 @@ public sealed class ObstacleMapManager : IDisposable
     private readonly Lock _resetLock = new();
     private (ObstacleMapDatabase.Entry entry, Bitmap data)? _tempMap;
     private Task? _generationTask;
+    private Vector3? _offGround; // where no map could be made, because nobody can stand there
 
     public readonly DirectoryInfo UserRoot;
     public readonly FileInfo UserList;
@@ -84,6 +85,7 @@ public sealed class ObstacleMapManager : IDisposable
     public uint ZoneKey(ushort zoneId, ushort cfcId) => ((uint)zoneId << 16) | cfcId;
     public uint CurrentKey() => ZoneKey(World.CurrentZone, World.CurrentCFCID);
     public TaskStatus GenerationStatus => _generationTask?.Status ?? TaskStatus.RanToCompletion;
+    public bool IsOffGround(Vector3 pos) => _offGround is { } off && (off - pos).LengthSquared() < 9;
     public bool HasTempMap()
     {
         lock (_tempMapLock)
@@ -293,6 +295,7 @@ public sealed class ObstacleMapManager : IDisposable
     {
         ClearTempMap();
         _entries.Clear();
+        _offGround = null;
         if (Database.Entries.TryGetValue(ZoneKey(zoneId, cfcId), out var entries))
         {
             foreach (var e in entries)
@@ -391,24 +394,33 @@ public sealed class ObstacleMapManager : IDisposable
         try
         {
             var key = CurrentKey();
+            var name = writeToFile ? GeneratePersistentMapName() : Path.GetRandomFileName() + ".bmp";
             var gridRadius = Math.Min(radius, WalkableMap.MaxRadius);
             var grid = await Service.Framework.RunOnTick(() => GetGrid.InvokeFunc(centerWorld, gridRadius, WalkableMap.CellSize, CancellationToken.None), delayTicks: 1).ConfigureAwait(false);
             if (grid is not { } g)
                 return; // its map of the zone isn't ready yet
 
             var margin = radius > gridRadius ? WalkableMap.Margin : 0;
-            var map = await Task.Run(() => WalkableMap.Build(g.Origin, g.Size, g.Heights, centerWorld, margin, Path.GetRandomFileName() + ".bmp")).ConfigureAwait(false);
-            if (map is not { } m)
-                return; // not on the ground
+            var map = await Task.Run(() =>
+            {
+                var built = WalkableMap.Build(g.Origin, g.Size, g.Heights, centerWorld, margin, name);
+                if (writeToFile)
+                    built?.Data.Save(GeneratedFilename(name));
+                return built;
+            }).ConfigureAwait(false);
 
             await Service.Framework.RunOnTick(() =>
             {
                 if (CurrentKey() != key)
-                    return;
-                if (writeToFile)
                 {
-                    m.Entry.Filename = GeneratePersistentMapName();
-                    m.Data.Save(GeneratedFilename(m.Entry.Filename));
+                    if (writeToFile && map != null)
+                        File.Delete(GeneratedFilename(name));
+                    return;
+                }
+                if (map is not { } m)
+                {
+                    _offGround = centerWorld;
+                    return;
                 }
                 Service.Log($"obstacle map from Tireless Navigation with bounds {m.Entry.MinBounds} <-> {m.Entry.MaxBounds}");
                 AddMap(m.Entry, m.Data, writeToFile, insertAtFront);
@@ -425,12 +437,12 @@ public sealed class ObstacleMapManager : IDisposable
     {
         if (writeToFile)
         {
+            // reading all the others again would take longer with every new one
             var entryList = Database.Entries.GetOrAdd(CurrentKey());
-            if (insertAtFront)
-                entryList.Insert(0, entry);
-            else
-                entryList.Add(entry);
-            SaveDatabase(false);
+            entryList.Insert(insertAtFront ? 0 : entryList.Count, entry);
+            _entries.Insert(insertAtFront ? 0 : _entries.Count, (entry, bitmap));
+            Database.Save(UserList.FullName, false);
+            ClearTempMap();
         }
         else
         {

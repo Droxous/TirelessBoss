@@ -14,6 +14,7 @@ public sealed class DeathClipsTest : IDisposable
 
     public DeathClipsTest()
     {
+        _ws.Execute(new WorldState.OpZoneChange(1, 2));
         _clips = new(_ws, _config, _directory);
         Frame(0);
         _ws.Execute(new ActorState.OpCreate(1, 0, 0, 0, "Some Player", 0, ActorType.Player, Class.DRG, 100, new(5, 0, 0, 0), 0.5f, new(100000, 100000, 0, 10000, 10000), true, true, 0, 0));
@@ -70,6 +71,21 @@ public sealed class DeathClipsTest : IDisposable
         Assert.AreEqual(13, (first.Ops[^1].Timestamp - first.Ops[0].Timestamp).TotalSeconds, 0.3);
         Assert.AreEqual(42, second.Ops.OfType<ActorState.OpMove>().Last().PosRot.X, 0.01f);
         Assert.AreNotEqual("Some Player", first.Ops.OfType<ActorState.OpCreate>().Single().Name);
+    }
+
+    [TestMethod]
+    public void In_the_open_world_only_fights_against_something_big_are_kept()
+    {
+        _ws.Execute(new WorldState.OpZoneChange(1, 0));
+        _ws.Execute(new ActorState.OpCreate(2, 0, 2, 0, "Marmot", 0, ActorType.Enemy, Class.None, 100, default, 1, new(100000, 100000, 0, 0, 0), true, false, 0, 0));
+        _ws.Execute(new ActorState.OpCombat(1, true));
+        _ws.Execute(new ActorState.OpCombat(2, true));
+        Frame(0);
+        Assert.IsFalse(_clips.IsRunning);
+        _ws.Execute(new ActorState.OpCreate(3, 0, 3, 0, "Hunt", 0, ActorType.Enemy, Class.None, 100, default, 3, new(5000000, 5000000, 0, 0, 0), true, false, 0, 0));
+        _ws.Execute(new ActorState.OpCombat(3, true));
+        Frame(0);
+        Assert.IsTrue(_clips.IsRunning);
     }
 
     [TestMethod]
