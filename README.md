@@ -26,6 +26,7 @@ All of this works on every job, whether you play yourself or let a rotation do i
 - **It warns you if you walk yourself.** Large text like "Move left, 1.5 s" and a sound with its own volume, only for hits that hurt.
 - **It adapts to the content.** Strict in savage, extreme and ultimate, relaxed in old duties without level sync. You can change that for each kind.
 - **What it learned can be shared.** One button copies it as text, another adds the text of a friend. Nothing is sent by itself.
+- **It knows where walls are.** For places without a ready-made map it makes one from what Tireless Navigation knows about the ground, or vnavmesh if that is installed.
 - **It has its own window.** The coming mechanics are on a line at the top, next to a button that stops everything. A small status window shows how much time is left, which way to go and which attack is on hold.
 
 ## Installation
