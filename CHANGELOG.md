@@ -2,6 +2,10 @@
 
 The release takes its text from the section of its version.
 
+## 1.1.1.0
+
+- Other plugins: Tells Tireless Duty when you stand in danger and what killed you, so that it waits with walking on and learns from defeats.
+
 ## 1.1.0.0
 
 Ten additions, most of them about staying alive. Not tested in the game yet.
