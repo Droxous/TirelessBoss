@@ -2,6 +2,12 @@
 
 The release takes its text from the section of its version.
 
+## 1.6.1.0
+
+Takes over what is new in Boss Mod 7.5.8.31. Not tested in the game yet.
+
+- Replays: With "Anonymize" on, the names of chocobos and retainers are left out too, and so is raw data from the server with names of other players.
+
 ## 1.6.0.0
 
 Better ground maps, a clear view of the enemy, and no more standing still after an error. Not tested in the game yet.
