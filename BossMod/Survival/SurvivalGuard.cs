@@ -8,6 +8,7 @@ public sealed class SurvivalGuard : IDisposable
 {
     private const float FleeHorizon = 6; // walking about in an area that is hit much later isn't running away
     private const float SettleDistance = 1; // still running and this close to the edge counts as not out yet
+    private const float SettleTime = 0.5f; // but only for a moment, the player may want to run along the edge
     private const float SprintSpeedup = 1.3f;
     private const float MeleeReach = 3;
     private const float RangedReach = 25;
@@ -29,6 +30,7 @@ public sealed class SurvivalGuard : IDisposable
 
     private DangerReport _previous;
     private DateTime _doNotRepeatBefore;
+    private DateTime _lastInside;
 
     public SurvivalGuard(WorldState ws, AIHints hints, IMovementOverride movement, IAmex amex, ConfigRoot configRoot)
     {
@@ -87,6 +89,7 @@ public sealed class SurvivalGuard : IDisposable
         var turning = movement.TurningChangesCourse;
         if (danger.InDanger)
         {
+            _lastInside = ws.CurrentTime;
             var outwards = danger.Exit is not { } exit || direction.LengthSq() < 0.0001f || direction.Dot(exit - player.Position) > 0;
             return danger with
             {
@@ -96,7 +99,7 @@ public sealed class SurvivalGuard : IDisposable
         }
 
         // just past the edge and still running: the server sees us a bit behind, and turning around now would lead straight back
-        if (moving && _previous.Fleeing && _previous.Exit != null && CloseToSameZone(player.Position))
+        if (moving && _previous.Fleeing && _previous.Exit != null && _lastInside.AddSeconds(SettleTime) > ws.CurrentTime && CloseToSameZone(player.Position))
             return _previous with { Level = DangerLevel.Watch, Slack = 0, Fleeing = true, TurningChangesCourse = turning };
 
         return danger;
@@ -195,6 +198,13 @@ public sealed class SurvivalGuard : IDisposable
     {
         if (action != ActionDefinitions.IDSprint && Danger.Level == DangerLevel.TooLate && LastRescueAt.AddSeconds(1) > ws.CurrentTime)
             _doNotRepeatBefore = ws.FutureTime(1.5f);
+    }
+
+    // up is where the camera looks, the same way the radar turns
+    public static Vector2 OnScreen(WDir direction, Angle cameraAzimuth)
+    {
+        var towards = Angle.FromDirection(direction) - cameraAzimuth;
+        return new(towards.Sin(), towards.Cos());
     }
 
     public static float AttackRange(Actor player, Actor? target)

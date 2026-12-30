@@ -82,6 +82,8 @@ public class Plugin(IDalamudPluginInterface dalamud) : HostedPlugin(dalamud)
         containerBuilder.RegisterType<AIHintsBuilder>().InstancePerLifetimeScope();
         containerBuilder.RegisterType<AIHints>().InstancePerLifetimeScope();
         containerBuilder.RegisterSingletonSelf<Survival.SurvivalGuard>();
+        containerBuilder.RegisterSingletonSelf<Survival.DeathRecap>();
+        containerBuilder.Register(ctx => new Survival.ShapeLearner(new(Path.Join(ctx.ResolveKeyed<DirectoryInfo>(Keys.ConfigDirectory).FullName, "learned-shapes.json")))).SingleInstance();
         containerBuilder.RegisterType<ConfigUI>().InstancePerLifetimeScope().WithAttributeFiltering();
 
         containerBuilder.RegisterSingletonSelfAndInterfaces<DtrService>();

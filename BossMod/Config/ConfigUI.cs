@@ -41,6 +41,7 @@ public sealed partial class ConfigUI : IDisposable
     private readonly WorldState _ws;
     private readonly UIPresetDatabaseEditor? _presets;
     private readonly RotationDatabase? _rotationDB;
+    private readonly List<ActionTweaks.CustomCombos.CustomComboTab> _combos;
 
     private readonly List<List<string>> _filterNodes = [];
     private readonly EventSubscriptions _subscriptions;
@@ -54,11 +55,14 @@ public sealed partial class ConfigUI : IDisposable
         _presets = new(rotationDB);
         _rotationDB = rotationDB;
 
-        _tabs.Add("About", _about.Draw);
+        _combos = [.. combosTab];
+
+        // replays show the same pages as simple tabs
+        _tabs.Add("About", DrawAbout);
         _tabs.Add("Settings", DrawSettings);
-        _tabs.Add("Supported Bosses", () => _mv.Draw(_tree, _ws));
-        _tabs.Add("Autorotation Presets", () => _presets?.Draw());
-        foreach (var t in combosTab)
+        _tabs.Add("Supported Bosses", DrawBosses);
+        _tabs.Add("Autorotation Presets", DrawPresets);
+        foreach (var t in _combos)
             _tabs.Add(ActionTweaks.CustomCombos.CustomComboTab.Name, t.Draw, () => t.Visible);
 
         _subscriptions = new(BossModuleRegistry.Modified.ExecuteAndSubscribe(RebuildTree));
@@ -112,17 +116,21 @@ public sealed partial class ConfigUI : IDisposable
         _mv.Dispose();
     }
 
-    public void ShowTab(string name) => _tabs.Select(name);
-
-    public void ShowPreset(string name)
+    // the pages of the main window
+    public void DrawAbout() => _about.Draw();
+    public void DrawBosses() => _mv.Draw(_tree, _ws);
+    public void DrawPresets() => _presets?.Draw();
+    public bool HasCombos => _combos.Any(t => t.Visible);
+    public void DrawCombos()
     {
-        ShowTab("Autorotation Presets");
-        _presets?.SelectPresetByName(name);
+        foreach (var t in _combos)
+            t.Draw();
     }
+
+    public void SelectPreset(string name) => _presets?.SelectPresetByName(name);
 
     public void OpenConfigNode(Type configType)
     {
-        ShowTab("Settings");
         if (FindNode(_roots, configType) is not { } node)
             return;
 
@@ -148,7 +156,7 @@ public sealed partial class ConfigUI : IDisposable
         _tabs.Draw();
     }
 
-    private static readonly string[] _groupOrder = ["General", "Radar & Modules", "Autorotation", "AI & Automation"];
+    private static readonly string[] _groupOrder = ["General", "Survival", "Radar & Modules", "Autorotation", "AI & Automation"];
 
     private string _searchText = "";
     private UINode? _selectedRoot;
@@ -159,7 +167,7 @@ public sealed partial class ConfigUI : IDisposable
     private UINode? _expandCategory;
     private bool _scrollSidebar;
 
-    private void DrawSettings()
+    public void DrawSettings()
     {
         ImGui.SetNextItemWidth(300 * ImGuiHelpers.GlobalScale);
         if (ImGui.InputTextEx("###settings-search", "Search for a setting...", ref _searchText))

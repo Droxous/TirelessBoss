@@ -4,10 +4,12 @@ using BossMod.Autorotation;
 using BossMod.Dev;
 using BossMod.Interfaces;
 using BossMod.Survival;
+using BossMod.UI;
 using DalaMock.Host.Mediator;
 using DalaMock.Shared.Interfaces;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Interface;
+using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -42,6 +44,9 @@ internal sealed class TickService(
     SurvivalGuard survival,
     AIHints hintsGlobal,
     ConfigUI globalConfigUi,
+    DeathRecap recap,
+    ShapeLearner learner,
+    IDalamudPluginInterface dalamud,
     IEnumerable<MainDevWindow> devWindow,
     IEnumerable<MainDebugWindow> debugWindow
 ) : DisposableMediatorSubscriberBase(mLogger, mediator), IHostedService
@@ -53,7 +58,8 @@ internal sealed class TickService(
     private ReplayManagementWindow _wndReplay;
     private UIRotationWindow _wndRotation;
     private AIWindow _wndAI;
-    private ConfigWindow _wndConfig;
+    private MainWindow _wndMain;
+    private SurvivalHud _wndHud;
 #nullable restore
 
     private TimeSpan _prevUpdateTime;
@@ -61,7 +67,9 @@ internal sealed class TickService(
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        _wndConfig = new(globalConfigUi);
+        Theme.LoadFonts(uiBuilder.FontAtlas);
+        _wndMain = new(globalConfigUi, rotation, bossmod, hintsGlobal, survival, recap, learner, movementOverride, () => BossModCompat.RunningOriginal(dalamud));
+        _wndHud = new(worldstateGlobal, hintsGlobal, survival, camera);
         _wndBossmod = new BossModuleMainWindow(bossmod, zonemod, hintsGlobal);
         _wndBossmodHints = new BossModuleHintsWindow(bossmod, zonemod, hintsGlobal);
         _wndZone = new ZoneModuleWindow(zonemod, rotation);
@@ -122,11 +130,14 @@ internal sealed class TickService(
         rotation.Update(amex.AnimationLockDelayEstimate, movementOverride.IsMoving(), condition[ConditionFlag.DutyRecorderPlayback]);
         survival.Update();
         amex.FinishActionGather();
+        recap.Update();
+        _wndHud.Track();
         wsSync.UpdateReplayState(rotation, movementOverride, hintsGlobal);
 
         var uiHidden = _uiConfig.HideWithGameUi && (gameGui.GameUiHidden || condition.Any(ConditionFlag.OccupiedInCutSceneEvent, ConditionFlag.WatchingCutscene78, ConditionFlag.WatchingCutscene));
         if (!uiHidden)
         {
+            using var style = Theme.Config.AllWindows ? Theme.Push() : default;
             Service.WindowSystem.Draw();
             fileDialogManager.Draw();
         }
@@ -167,6 +178,8 @@ internal sealed class TickService(
         _wndZone.Dispose();
         _wndBossmodHints.Dispose();
         _wndBossmod.Dispose();
-        _wndConfig.Dispose();
+        _wndHud.Dispose();
+        _wndMain.Dispose();
+        Theme.DisposeFonts();
     }
 }
