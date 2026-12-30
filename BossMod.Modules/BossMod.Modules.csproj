@@ -1,0 +1,18 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project Sdk="Dalamud.NET.Sdk/15.0.0">
+  <PropertyGroup>
+    <RootNamespace>BossMod</RootNamespace>
+  </PropertyGroup>
+
+  <Import Project="..\Module.targets" />
+
+  <ItemGroup>
+    <EmbeddedResource Include="Dawntrail\**\*.json" />
+    <EmbeddedResource Include="Heavensward\**\*.json" />
+    <EmbeddedResource Include="Global\**\*.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="heavensward\alliance\a21arachneeve\Web.json" />
+  </ItemGroup>
+</Project>
