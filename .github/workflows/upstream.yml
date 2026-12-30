@@ -1,0 +1,33 @@
+name: Check the original
+
+# Opens an issue here when Boss Mod has changes that are not merged yet.
+on:
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: Boss Mod has new changes
+        run: |
+          tools/check-upstream.sh > /tmp/news.md
+          if [ ! -s /tmp/news.md ]; then echo "Nothing new."; exit 0; fi
+          cat /tmp/news.md
+          # One open issue is enough. It is brought up to date instead of opening another one.
+          number=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" --jq "[.[] | select(.title == env.TITLE and .pull_request == null)][0].number // empty")
+          if [ -n "$number" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$number" -F body=@/tmp/news.md --silent
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues" -f title="$TITLE" -F body=@/tmp/news.md --silent
+          fi

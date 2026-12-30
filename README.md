@@ -1,1 +1,65 @@
-# TirelessBoss
+<p align="center">
+  <img src="icon.png" alt="Tireless Boss icon" width="160">
+</p>
+
+# Tireless Boss
+
+Tireless Boss is a [Dalamud](https://github.com/goatcorp/Dalamud) plugin for Final Fantasy XIV. It is based on [Boss Mod](https://github.com/awgil/ffxiv_bossmod) 7.5.8.30 by veyn, xan and contributors and has everything that Boss Mod has: the boss modules, the radar, the rotations, the cooldown planner and automatic movement. What it adds is about staying alive while you keep attacking.
+
+Please report problems here, not to the makers of Boss Mod.
+
+**Not tested in the game yet.** The logic is covered by automated tests, but how it feels in a real fight has to be tried. Start with something harmless.
+
+## What it adds
+
+All of this works on every job, whether you play yourself or let a rotation do it.
+
+- **It never turns you back into a mechanic.** While you leave one, everything that would turn you to the boss, root you or take too long to cast waits. Weak ranged attacks of melee jobs and tanks, like Piercing Talon, always wait until you are out. Buffs, defensive skills and heals go on.
+- **It goes just outside the circle.** It attacks until the last moment that is still safe, walks to the nearest safe spot that is close to your target, and goes back in when it is over. Melee jobs and tanks wait at the edge. It never moves you while you steer yourself.
+- **It gets you out when walking is too slow.** Sprint and the movement skills of your job, but only if they land in a safe spot. If the hit can't be avoided, it uses a defensive skill.
+- **It detects more in fights without a module.** It knows the real width of over 2,000 cones and the safe middle of over 700 rings, collected from supported fights, and learns the rest by watching who gets hit. It predicts attacks that advance in steps and reads spread, stack and tankbuster markers.
+- **It avoids what a module doesn't know.** New attacks with a visible indicator are avoided in supported fights too.
+- **It tells you what killed you.** The death recap shows the last hits, how long the area had been marked, how far safety was and what would have helped.
+- **It has its own window.** The coming mechanics are on a line at the top, next to a button that stops everything. A small status window shows how much time is left, which way to go and which attack is on hold.
+
+## Installation
+
+1. Type `/xlsettings` in the game and open the **Experimental** tab.
+2. Under **Custom Plugin Repositories**, add this address, click **+**, then save:
+   `https://github.com/Droxous/TirelessBoss/releases/latest/download/repo.json`
+3. Type `/xlplugins`, disable **Boss Mod**, then search for **Tireless Boss** and install it.
+
+The address works as soon as the first release is out.
+
+Don't run it together with Boss Mod or BossModReborn: both would press buttons and move the character. If one of them is running, Tireless Boss says so in its window. On the first start it copies your settings, presets and plans from Boss Mod. The settings of Boss Mod stay as they are.
+
+## Commands
+
+- `/tboss` opens the window.
+- `/tboss help` lists everything else, for example `/tboss ar set <preset>`.
+- `/vbm` and `/vbmai` work as well, unless Boss Mod is using them.
+
+Other plugins find it under the same names as Boss Mod (`BossMod.*`).
+
+## What was taken out
+
+- The upload of replays to the makers of Boss Mod. Replays stay on your computer.
+
+## Building
+
+Needs the .NET 10 SDK and the files of Dalamud, which `tools/get-dalamud.sh` downloads.
+
+```sh
+export DALAMUD_HOME=/tmp/dalamud
+tools/get-dalamud.sh "$DALAMUD_HOME"
+dotnet test BossMod.Tests -c Release -p:EnableWindowsTargeting=true
+tools/build.sh
+```
+
+This makes `out/latest.zip`. A new version in `Common.targets` with a section in `CHANGELOG.md` is released as soon as it is on `main`.
+
+`tools/collect-knowledge.py` collects the shapes and markers in `BossMod/Data` again. `tools/check-upstream.sh` lists what is new in Boss Mod.
+
+## License
+
+BSD-3-Clause like Boss Mod, see [LICENSE](LICENSE) and [CREDITS.md](CREDITS.md).

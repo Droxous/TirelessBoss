@@ -1,0 +1,57 @@
+name: Release
+
+# Builds, tests and publishes the plugin when the version in Common.targets is new.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['README.md']
+  workflow_dispatch:
+
+concurrency:
+  group: release
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      DALAMUD_HOME: /tmp/dalamud
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check the version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(grep -oP '<Version>\K[^<]+' Common.targets)
+          tags=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$version" --jq '.[].ref')
+          if grep -qx "refs/tags/v$version" <<< "$tags"; then new=false; else new=true; fi
+          echo "v$version is new: $new"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "new=$new" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-dotnet@v4
+        if: steps.version.outputs.new == 'true'
+        with:
+          dotnet-version: 10.0.x
+      - name: Download Dalamud
+        if: steps.version.outputs.new == 'true'
+        run: tools/get-dalamud.sh "$DALAMUD_HOME"
+      - name: Test
+        if: steps.version.outputs.new == 'true'
+        run: dotnet test BossMod.Tests -c Release -p:EnableWindowsTargeting=true
+      - name: Build the plugin
+        if: steps.version.outputs.new == 'true'
+        run: tools/build.sh
+      - name: Make the files
+        if: steps.version.outputs.new == 'true'
+        run: tools/release-files.py out/latest.zip /tmp/release /tmp/notes.md
+      - name: Publish
+        if: steps.version.outputs.new == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ steps.version.outputs.version }}
+        run: gh release create "$TAG" /tmp/release/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Tireless Boss $TAG" --notes-file /tmp/notes.md --latest

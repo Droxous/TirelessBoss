@@ -1,0 +1,33 @@
+name: Build and test
+
+# Builds and tests only. release.yml publishes new versions from main.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      DALAMUD_HOME: /tmp/dalamud
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Download Dalamud
+        run: tools/get-dalamud.sh "$DALAMUD_HOME"
+      - name: Test
+        run: dotnet test BossMod.Tests -c Release -p:EnableWindowsTargeting=true
+      - name: Build the plugin
+        run: tools/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TirelessBoss
+          path: out/latest.zip
+          if-no-files-found: error

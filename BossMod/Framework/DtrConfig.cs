@@ -13,7 +13,7 @@ public sealed class DtrConfig : ConfigNode
     [PropertyDisplay("Hide windows when game UI is hidden")]
     public bool HideWithGameUi = true;
 
-    [PropertyDisplay("Occlude in-world guide elements", tooltip: "If enabled, shapes that BossMod draws in the game world, such as movement hints and deep dungeon trap indicators, will appear 'behind' other objects the same way that native AOE indicators do.", since: "7.5.7.15")]
+    [PropertyDisplay("Occlude in-world guide elements", tooltip: "If enabled, shapes that Tireless Boss draws in the game world, such as movement hints and deep dungeon trap indicators, will appear 'behind' other objects the same way that native AOE indicators do.", since: "7.5.7.15")]
     public bool Occlude = false;
 
     [PropertyDisplay("Occluded item transparency", depends: nameof(Occlude))]

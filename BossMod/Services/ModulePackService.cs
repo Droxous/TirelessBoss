@@ -169,7 +169,8 @@ public sealed class ModulePackService(IDalamudPluginInterface dalamud, IPluginLo
                 {
                     var destVersion = Version.Parse(FileVersionInfo.GetVersionInfo(dest).FileVersion ?? "0.0.0.0");
 
-                    if (destVersion >= srcVersion)
+                    // another build of the same version may not fit to the modules that are there
+                    if (destVersion > srcVersion || destVersion == srcVersion && File.ReadAllBytes(src).AsSpan().SequenceEqual(File.ReadAllBytes(dest)))
                     {
                         logger.Debug($"[Installer] {destVersion} (destination) ≥ {srcVersion} (source), skipping copy");
                         return;

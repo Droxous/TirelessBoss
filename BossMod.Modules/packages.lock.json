@@ -456,26 +456,15 @@
         "resolved": "10.0.4",
         "contentHash": "xXo5NcIPeMUMfpo9Efl/3Rgomjb/Jfa3Aa0BgSfqYctN4YpwjPzvIrnD9JTwoKqe3pFtLF9vmtMl892+wwZ6EA=="
       },
-      "bossmod": {
+      "TirelessBoss": {
         "type": "Project",
         "dependencies": {
           "DalaMock.Host": "[6.2.2, )",
           "DalaMock.Shared": "[6.2.2, )",
           "DalamudPackager": "[15.0.0, )",
-          "FFXIVClientStructs": "[1.0.0, )",
-          "InteropGenerator.Runtime": "[1.0.0, )",
           "Microsoft.Extensions.Caching.Memory": "[11.0.0, )",
           "Pictomancy": "[1.0.10, )"
         }
-      },
-      "ffxivclientstructs": {
-        "type": "Project",
-        "dependencies": {
-          "InteropGenerator.Runtime": "[1.0.0, )"
-        }
-      },
-      "interopgenerator.runtime": {
-        "type": "Project"
       }
     }
   }
