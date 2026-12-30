@@ -1,4 +1,5 @@
 using BossMod.Pathfinding;
+using System.Diagnostics;
 
 namespace BossMod.Survival;
 
@@ -35,7 +36,10 @@ public sealed class DangerScanner
     public const float Step = 0.5f; // distance between two spots that are tried
     public const float Padding = 0.3f; // go this much further than the very edge
     private const float NearReach = 8;
+    private const float MiddleReach = 16;
     private const float FarReach = 40;
+    private const float SlowInterval = 0.1f;
+    private const float SlowMilliseconds = 1;
     private const float SameHit = 1.5f; // zones that activate this soon after the first one count as the same mechanic
 
     public readonly record struct Request(WPos Position, float Speed, DateTime Now, float Rtt, float LeaveMargin, Actor? Target = null, float AttackRange = 0);
@@ -43,7 +47,10 @@ public sealed class DangerScanner
     private readonly record struct Candidate(WPos Position, float Distance, float Score);
     private readonly List<Candidate> _candidates = [];
     private readonly List<Sdf> _blocking = [];
+    private readonly List<(Sdf Shape, float Time)> _onTheWay = []; // zones that the player isn't in yet
+    private ArenaGrid? _grid;
     private float _padding;
+    private (DateTime At, DateTime HitAt, int NumZones, Candidate? Exit, bool Slow) _last;
 
     public DangerReport Scan(AIHints hints, in Request req)
     {
@@ -63,7 +70,13 @@ public sealed class DangerScanner
             return default;
 
         var lingering = hitAt <= req.Now;
-        var exit = FindExit(hints, req, first, speed);
+        _grid = hints.PathfindMapBounds is ArenaBoundsCustom custom ? ArenaGrid.Of(custom) : null;
+        _onTheWay.Clear();
+        foreach (var (shape, activation, _) in hints.ForbiddenZones)
+            if (!shape.Check(req.Position))
+                _onTheWay.Add((shape, SecondsToLeave(activation, req.Now, req.Rtt)));
+
+        var exit = FindExit(hints, req, first, hitAt, speed);
         if (exit is not { } e)
             return new(DangerLevel.Unavoidable) { HitAt = hitAt, TimeToHit = first, Source = source, Lingering = lingering };
 
@@ -109,14 +122,14 @@ public sealed class DangerScanner
         return true;
     }
 
-    private static bool InArena(AIHints hints, WPos p)
+    private static bool InArena(AIHints hints, WPos p) => hints.PathfindMapBounds.Contains(p - hints.PathfindMapCenter) && !IsBlocked(hints, p);
+
+    private static bool IsBlocked(AIHints hints, WPos p)
     {
-        if (!hints.PathfindMapBounds.Contains(p - hints.PathfindMapCenter))
-            return false;
         foreach (var obstacle in hints.TemporaryObstacles)
             if (obstacle.Check(p))
-                return false;
-        return !IsWall(hints, p);
+                return true;
+        return IsWall(hints, p);
     }
 
     private static bool IsWall(AIHints hints, WPos p)
@@ -130,13 +143,27 @@ public sealed class DangerScanner
         return x >= 0 && y >= 0 && x < bitmap.Width && y < bitmap.Height && bitmap[x, y];
     }
 
-    private Candidate? FindExit(AIHints hints, in Request req, float timeToHit, float speed)
+    private Candidate? FindExit(AIHints hints, in Request req, float timeToHit, DateTime hitAt, float speed)
     {
+        // if finding the way took long, keep it for a moment instead of doing it again every frame
+        var age = (req.Now - _last.At).TotalSeconds;
+        if (_last.Slow && age is >= 0 and < SlowInterval && _last.NumZones == hints.ForbiddenZones.Count && Math.Abs((_last.HitAt - hitAt).TotalSeconds) < 0.1)
+        {
+            if (_last.Exit is not { } known)
+                return null;
+            if (IsSpotSafe(hints, known.Position, hitAt))
+                return known with { Distance = (known.Position - req.Position).Length() };
+        }
+
         // most ways out are short; only look at the whole arena if there is nothing close by
         // spots that something else hits a bit later are taken only if there are no better ones, and tight ones last
-        return FindExit(hints, req, timeToHit, speed, NearReach, SameHit * 2, Padding)
+        var started = Stopwatch.GetTimestamp();
+        var exit = FindExit(hints, req, timeToHit, speed, NearReach, SameHit * 2, Padding)
+            ?? FindExit(hints, req, timeToHit, speed, MiddleReach, SameHit, Padding)
             ?? FindExit(hints, req, timeToHit, speed, FarReach, SameHit, Padding)
             ?? FindExit(hints, req, timeToHit, speed, FarReach, 0.1f, 0);
+        _last = (req.Now, hitAt, hints.ForbiddenZones.Count, exit, Stopwatch.GetElapsedTime(started).TotalMilliseconds > SlowMilliseconds);
+        return exit;
     }
 
     private Candidate? FindExit(AIHints hints, in Request req, float timeToHit, float speed, float reach, float horizon, float padding)
@@ -150,32 +177,40 @@ public sealed class DangerScanner
                 _blocking.Add(shape);
         }
 
+        // the spots are counted from the centre of the arena
         _candidates.Clear();
-        var cells = (int)(reach / Step);
-        for (var iz = -cells; iz <= cells; ++iz)
+        var center = hints.PathfindMapCenter;
+        var start = (req.Position - center) / Step;
+        var (startX, startZ, cells) = ((int)MathF.Round(start.X), (int)MathF.Round(start.Z), (int)(reach / Step));
+        for (var iz = startZ - cells; iz <= startZ + cells; ++iz)
         {
-            var z = req.Position.Z + iz * Step;
-            for (var ix = -cells; ix <= cells; ix += VFloat.Count)
+            var z = iz * Step;
+            for (var ix = startX - cells; ix <= startX + cells; ix += VFloat.Count)
             {
-                var row = new WVec(VV.CreateSequence(req.Position.X + ix * Step, Step), VV.Create(z));
-                var hit = ~hints.PathfindMapBounds.Contains(row - new WVec(hints.PathfindMapCenter));
+                var offset = new WVec(VV.CreateSequence(ix * Step, Step), VV.Create(z));
+                var inside = _grid?.Inside(ix, iz) ?? hints.PathfindMapBounds.Contains(offset);
+                if (VV.EqualsAll(inside, VBool.Zero))
+                    continue;
+
+                var row = offset + new WVec(center);
+                var way = row - new WVec(req.Position);
+                var hit = ~inside | VV.GreaterThan(way.X * way.X + way.Z * way.Z, VV.Create(reach * reach));
                 foreach (var shape in _blocking)
                 {
-                    hit |= shape.Distance(row) < padding;
                     if (VV.EqualsAll(hit, VBool.AllBitsSet))
                         break;
+                    hit |= shape.Distance(row) < padding;
                 }
                 if (VV.EqualsAll(hit, VBool.AllBitsSet))
                     continue;
 
-                for (var i = 0; i < VFloat.Count && ix + i <= cells; ++i)
+                for (var i = 0; i < VFloat.Count; ++i)
                 {
                     if (hit[i] != 0)
                         continue;
-                    var p = new WPos(req.Position.X + (ix + i) * Step, z);
+                    var p = center + new WDir((ix + i) * Step, z);
                     var distance = (p - req.Position).Length();
-                    if (distance <= reach)
-                        _candidates.Add(new(p, distance, Score(req, p, distance, timeToHit, speed)));
+                    _candidates.Add(new(p, distance, Score(req, p, distance, timeToHit, speed)));
                 }
             }
         }
@@ -209,23 +244,30 @@ public sealed class DangerScanner
         return score;
     }
 
-    private static bool CrossesSomethingElse(AIHints hints, in Request req, WPos to, float speed)
+    private bool CrossesSomethingElse(AIHints hints, in Request req, WPos to, float speed)
     {
         var way = to - req.Position;
         var length = way.Length();
         var dir = way / Math.Max(length, 0.01f);
-        foreach (var (shape, activation, _) in hints.ForbiddenZones)
-        {
-            var time = SecondsToLeave(activation, req.Now, req.Rtt);
-            if (time > length / speed || shape.Check(req.Position))
-                continue; // not there yet when we pass, or we are standing in it already
-            for (var d = 1f; d < length; d += 1)
-                if (d / speed >= time && shape.Check(req.Position + d * dir))
-                    return true;
-        }
         for (var d = 1f; d < length; d += 1)
-            if (!InArena(hints, req.Position + d * dir))
+        {
+            var p = req.Position + d * dir;
+            if (_grid != null ? !_grid.Contains(p - hints.PathfindMapCenter) || IsBlocked(hints, p) : !InArena(hints, p))
                 return true;
+        }
+
+        foreach (var (shape, time) in _onTheWay)
+        {
+            // several steps of the way at once
+            for (var d = Math.Max(1, MathF.Ceiling(time * speed)); d < length; d += VFloat.Count)
+            {
+                var steps = VV.CreateSequence(d, 1f);
+                var points = new WVec(req.Position) + new WVec(steps * dir.X, steps * dir.Z);
+                var hit = VV.LessThan(shape.Distance(points), VFloat.Zero) & VV.LessThan(steps, VV.Create(length));
+                if (!VV.EqualsAll(hit, VBool.Zero))
+                    return true;
+            }
+        }
         return false;
     }
 

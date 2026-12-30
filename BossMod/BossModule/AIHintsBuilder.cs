@@ -113,6 +113,8 @@ public sealed class AIHintsBuilder : IDisposable
         _learner.Save();
     }
 
+    private BossModule? _failedModule; // write its error to the log only once
+
     public void Update(AIHints hints, int playerSlot, bool moveImminent)
     {
         var player = _ws.Party[playerSlot];
@@ -132,7 +134,17 @@ public sealed class AIHintsBuilder : IDisposable
                     CalculateAutoHints(hints, player, false);
                 else if (_survival.AvoidUnknownCasts)
                     AddUnknownCasts(hints, player, activeModule);
-                activeModule.CalculateAIHints(playerSlot, player, playerAssignment, hints, Obstacles);
+                try
+                {
+                    activeModule.CalculateAIHints(playerSlot, player, playerAssignment, hints, Obstacles);
+                }
+                catch (Exception ex)
+                {
+                    // what was found until then still counts; without this the rotation and everything that protects the player would stop as well
+                    if (_failedModule != activeModule)
+                        Service.Log($"[AIHints] {activeModule.GetType()} failed: {ex}");
+                    _failedModule = activeModule;
+                }
             }
             else
             {
