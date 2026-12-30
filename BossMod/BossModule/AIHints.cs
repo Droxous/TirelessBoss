@@ -223,6 +223,15 @@ public sealed class AIHints
     public Survival.DangerReport Danger;
     public (ActionID Action, Survival.HoldReason Reason) HeldAction;
 
+    // set if the kind of content asks for something else than the general setting
+    public Survival.SurvivalConfig.GuardMode? GuardMode;
+
+    // how many seconds it takes until the plugin has walked the player back to the target
+    public float BackInReachIn = float.MaxValue;
+
+    // pushes and pulls that reach the player at the current spot, and whether they would end in danger
+    public List<(DateTime Activation, bool Unsafe)> Knockbacks = [];
+
     // actions that we want to be executed, gathered from various sources (manual input, autorotation, planner, ai, modules, etc.)
     public ActionQueue ActionsToExecute = new();
 
@@ -267,6 +276,9 @@ public sealed class AIHints
         WantCancelCast = false;
         Danger = default;
         HeldAction = default;
+        GuardMode = null;
+        BackInReachIn = float.MaxValue;
+        Knockbacks.Clear();
         ActionsToExecute.Clear();
         WantCancelStatus.Clear();
         WantClearTarget = false;
@@ -341,6 +353,7 @@ public sealed class AIHints
         ForbiddenZones.SortBy(e => e.activation);
         ForbiddenDirections.SortBy(e => e.activation);
         PredictedDamage.SortBy(e => e.Activation);
+        Knockbacks.SortBy(e => e.Activation);
     }
 
     public void InitPathfindMap(Pathfinding.Map map)

@@ -51,6 +51,27 @@ public sealed class ActionGuardTest
         => Assert.AreEqual(HoldReason.RootsYou, Check(job, Attack(20, 0.33f), Fleeing(3)));
 
     [TestMethod]
+    [DataRow(Class.DRG, 0.8f, HoldReason.BackSoon)]
+    [DataRow(Class.DRG, 3f, HoldReason.None)]
+    [DataRow(Class.PLD, 0.8f, HoldReason.BackSoon)]
+    [DataRow(Class.BLM, 0.8f, HoldReason.None)] // that is its real attack
+    public void A_weak_ranged_attack_is_only_worth_it_if_the_way_back_takes_a_while(Class job, float backIn, HoldReason expected)
+    {
+        var hints = World.Hints();
+        hints.BackInReachIn = backIn;
+        var entry = new ActionQueue.Entry(Any, _boss, 4000, 0, 0, 0, 0, default, null, false, false);
+        Assert.AreEqual(expected, ActionGuard.Check(entry, Attack(job == Class.BLM ? 25 : 20), World.Player(job, 14, 0), hints, _config));
+    }
+
+    [TestMethod]
+    public void A_weak_ranged_attack_goes_off_once_outside_if_turning_costs_nothing()
+    {
+        var out_ = Fleeing(0) with { JustOut = true };
+        Assert.AreEqual(HoldReason.None, Check(Class.DRG, Attack(20), out_));
+        Assert.AreEqual(HoldReason.TurnsYouBack, Check(Class.DRG, Attack(20), out_ with { TurningChangesCourse = true }));
+    }
+
+    [TestMethod]
     [DynamicData(nameof(Jobs))]
     public void Every_job_attacks_normally_when_it_is_safe(Class job)
     {

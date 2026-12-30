@@ -81,6 +81,9 @@ public sealed class ReplayPlayer(Replay replay, WorldState ws, RotationModuleMan
         ctx.Register(_ => r).SingleInstance();
         ctx.Register(_ => new WorldState(r.QPF, r.GameVersion)).SingleInstance();
         ctx.RegisterType<ReplayPlayer>().SingleInstance();
+        // knows what we know, but watching the same fight again must not count as seeing it a second time
+        ctx.Register(_ => scope.ResolveOptional<Survival.ShapeLearner>()?.Copy() ?? new()).SingleInstance();
+        ctx.Register(_ => scope.ResolveOptional<Survival.AttackMemory>()?.Copy() ?? new()).SingleInstance();
     });
 
     public static void WithPlayer(Replay r, ILifetimeScope scope, Action<ReplayPlayer> func)

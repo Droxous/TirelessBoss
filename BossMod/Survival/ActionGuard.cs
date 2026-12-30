@@ -6,6 +6,7 @@ public enum HoldReason
     RootsYou, // the animation keeps the character in place
     CastTooLong, // the cast doesn't finish before it is time to go
     TurnsYouBack, // the character would face the enemy again instead of running
+    BackSoon, // a weak ranged attack right before the real ones reach again
 }
 
 // decides whether an action may be used while the player is in danger
@@ -14,14 +15,17 @@ public static class ActionGuard
 {
     private const float MeleeReach = 3;
     private const float FacingCone = 45; // the game doesn't turn the character if the target is within this many degrees
+    private const float WorthAFiller = 1.2f; // walking back for less than this costs less than the time the weak attack takes away from a real one
     private const float WayOutCone = 75; // targets within this many degrees of the way out don't lead back
 
     public static HoldReason Check(in ActionQueue.Entry entry, ActionDefinition def, Actor player, AIHints hints, SurvivalConfig config)
     {
         var danger = hints.Danger;
-        if (!config.GuardActions || !danger.InDanger)
+        if (!config.GuardActions || entry.Priority >= ActionQueue.Priority.Rescue || entry.Force || entry.Manual && !config.GuardManual)
             return HoldReason.None;
-        if (entry.Priority >= ActionQueue.Priority.ManualEmergency || entry.Force || entry.Manual && !config.GuardManual)
+        if (config.HoldFillers && !entry.Manual && hints.BackInReachIn < WorthAFiller && entry.Target is { IsAlly: false } enemy && IsFiller(def, player, enemy))
+            return HoldReason.BackSoon;
+        if (!danger.InDanger)
             return HoldReason.None;
 
         // 1. anything that keeps the character in place
@@ -32,7 +36,7 @@ public static class ActionGuard
             return HoldReason.CastTooLong;
 
         // 2. anything that turns the character around
-        return TurnsBack(entry, def, player, danger, config.Mode) ? HoldReason.TurnsYouBack : HoldReason.None;
+        return TurnsBack(entry, def, player, danger, hints.GuardMode ?? config.Mode) ? HoldReason.TurnsYouBack : HoldReason.None;
     }
 
     // the rotations never fill in how long an attack roots, only the definition knows
@@ -56,7 +60,8 @@ public static class ActionGuard
         {
             SurvivalConfig.GuardMode.Strict => true,
             SurvivalConfig.GuardMode.Relaxed => danger.Slack < 0.3f,
-            _ => danger.TurningChangesCourse || danger.Slack < 1 || IsFiller(def, player, target)
+            // out already: as long as the character doesn't run where it faces, turning around costs nothing
+            _ => danger.JustOut ? danger.TurningChangesCourse : danger.TurningChangesCourse || danger.Slack < 1 || IsFiller(def, player, target)
         };
     }
 

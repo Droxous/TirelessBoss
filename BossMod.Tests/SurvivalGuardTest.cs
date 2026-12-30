@@ -42,6 +42,9 @@ public sealed class SurvivalGuardTest : IDisposable
     private readonly WorldState _ws = new(10000000, "test");
     private readonly AIHints _hints = World.Hints();
     private readonly Movement _movement = new();
+    private static readonly ActionID ArmsLength = ActionID.MakeSpell(ClassShared.AID.ArmsLength);
+    private static readonly ActionID Feint = ActionID.MakeSpell(ClassShared.AID.Feint);
+    private readonly AttackMemory _memory = new();
     private readonly SurvivalGuard _guard;
     private readonly Actor _player;
     private readonly Actor _boss;
@@ -59,13 +62,15 @@ public sealed class SurvivalGuardTest : IDisposable
         define(new(Talon) { AllowedClasses = everyone, AllowedTargets = ActionTargets.Hostile, Range = 20 });
         define(new(Thrust) { AllowedClasses = everyone, AllowedTargets = ActionTargets.Hostile, Range = 3 });
         define(new(Litany) { AllowedClasses = everyone, AllowedTargets = ActionTargets.Self });
+        define(new(ArmsLength) { AllowedClasses = everyone, AllowedTargets = ActionTargets.Self });
+        define(new(Feint) { AllowedClasses = everyone, AllowedTargets = ActionTargets.Hostile, Range = 10 });
         define(new(ElusiveJump) { AllowedClasses = everyone, AllowedTargets = ActionTargets.Self });
         define(new(ActionDefinitions.IDSprint) { AllowedClasses = everyone, AllowedTargets = ActionTargets.Self });
     }
 
     public SurvivalGuardTest()
     {
-        _guard = new(_ws, _hints, _movement, new Actions(), new ConfigRoot(new FileInfo("no-such-file")).Loaded());
+        _guard = new(_ws, _hints, _movement, new Actions(), new ConfigRoot(new FileInfo("no-such-file")).Loaded(), _memory);
         _ws.Execute(new ActorState.OpCreate(1, 0, 0, 0, "Player", 0, ActorType.Player, Class.DRG, 100, new(5, 0, 0, -MathF.PI / 2), 0.5f, new(100000, 100000, 0, 10000, 10000), true, true, 0, 0));
         _ws.Execute(new ActorState.OpCreate(2, 0, 2, 0, "Boss", 0, ActorType.Enemy, Class.None, 100, default, 3, new(1000000, 1000000, 0, 0, 0), true, false, 0, 0));
         _ws.Execute(new PartyState.OpModify(0, new PartyState.Member(1, 1, false, AllianceLetter.None)));
@@ -78,7 +83,9 @@ public sealed class SurvivalGuardTest : IDisposable
     public void Dispose() => _guard.Dispose();
 
     // runs one frame the way the plugin does and returns what would be used
-    private ActionID Frame(float zoneRadius, float hitAt, Vector2 move, params ActionID[] queue)
+    private ActionID Frame(float zoneRadius, float hitAt, Vector2 move, params ActionID[] queue) => Frame(zoneRadius, hitAt, move, null, queue);
+
+    private ActionID Frame(float zoneRadius, float hitAt, Vector2 move, Action<AIHints>? setup, params ActionID[] queue)
     {
         _time += FrameTime;
         _ws.Execute(new WorldState.OpFrameStart(new(World.In(_time), 0, 0, FrameTime, FrameTime, 1), default, default, default));
@@ -95,6 +102,7 @@ public sealed class SurvivalGuardTest : IDisposable
         _hints.Enemies[_boss.CharacterSpawnIndex] = enemy;
         if (_time < hitAt)
             _hints.AddForbiddenZone(ShapeDistance.Circle(default, zoneRadius), World.In(hitAt), 2);
+        setup?.Invoke(_hints);
         _hints.Normalize();
         var priority = 4000f;
         foreach (var action in queue)
@@ -114,6 +122,33 @@ public sealed class SurvivalGuardTest : IDisposable
         Assert.IsFalse(used.Any(u => u.Distance < 10 && u.Action == Talon), "used Piercing Talon inside of the circle");
         Assert.IsTrue(used.Any(u => u.Distance < 10 && u.Action == Litany), "buffs have to go on");
         Assert.IsTrue(used.Any(u => u.Distance > 11 && u.Action == Talon), "attacks have to go on outside");
+    }
+
+    [TestMethod]
+    public void Arms_length_goes_off_right_before_a_push_into_danger()
+    {
+        Assert.AreEqual(Thrust, Frame(0.1f, 0, default, h => h.Knockbacks.Add((World.In(3), true)), Thrust));
+        Assert.AreEqual(Thrust, Frame(0.1f, 0, default, h => h.Knockbacks.Add((World.In(1), false)), Thrust));
+        Assert.AreEqual(ArmsLength, Frame(0.1f, 0, default, h => h.Knockbacks.Add((World.In(1), true)), Thrust));
+    }
+
+    [TestMethod]
+    public void A_hit_without_a_way_out_is_softened()
+    {
+        // the whole arena goes off
+        Assert.AreEqual(Thrust, Frame(100, 4, default, Thrust));
+        _time = 3;
+        Assert.AreEqual(Feint, Frame(100, 4, default, Thrust));
+    }
+
+    [TestMethod]
+    public void A_scratch_is_not_worth_a_cooldown()
+    {
+        var attack = new ActionID(ActionType.Spell, 12345);
+        _memory.ObserveDamage(12345, false, 4000, 100000);
+        _ws.Execute(new ActorState.OpCastInfo(2, new() { Action = attack, TotalTime = 5 }));
+        _time = 3;
+        Assert.AreEqual(Thrust, Frame(100, 4, default, Thrust));
     }
 
     [TestMethod]

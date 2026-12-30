@@ -35,6 +35,7 @@ public sealed class ActionQueue
 
         public const float ManualOGCD = 4001; // manually pressed ogcd should be higher priority than any non-gcd, but lower than any gcd
         public const float ManualGCD = 4999; // manually pressed gcd should be higher priority than any gcd; it's still lower priority than VeryHigh, since presumably that action is planned to delay gcd
+        public const float Rescue = 8000; // getting out of a mechanic at the last moment; the guard doesn't hold back its own way out
         public const float ManualEmergency = 9000; // this action should be used asap, because user is spamming it
     }
 

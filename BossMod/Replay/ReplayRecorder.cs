@@ -71,7 +71,7 @@ public sealed class ReplayRecorder : IDisposable
         {
             if (Anonymous && Type == ActorType.Player)
             {
-                var fakeName = ModuleViewer.FixCase(Service.LuminaRow<Lumina.Excel.Sheets.ClassJob>((byte)klass)!.Value.Name);
+                var fakeName = Service.LuminaRow<Lumina.Excel.Sheets.ClassJob>((byte)klass) is { } job ? ModuleViewer.FixCase(job.Name) : "";
                 if (fakeName.Length == 0)
                     fakeName = "Adventurer";
                 return Emit($"{fakeName} L{level}");
@@ -313,21 +313,36 @@ public sealed class ReplayRecorder : IDisposable
     private readonly Output _logger;
     private readonly EventSubscription _subscription;
 
-    public readonly string OutputPath;
+    public readonly string OutputPath = "";
     public readonly bool Anonymous;
 
     public ReplayRecorder(WorldState ws, ReplayLogFormat format, bool logInitialState, DirectoryInfo targetDirectory, string logPrefix, bool anon)
+        : this(ws, format, logInitialState, FilePath(ws, targetDirectory, logPrefix), anon) { }
+
+    private ReplayRecorder(WorldState ws, ReplayLogFormat format, bool logInitialState, string path, bool anon)
+        : this(ws, format, logInitialState, new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read), anon, CompressionLevel.Optimal)
+    {
+        OutputPath = path;
+    }
+
+    // keeps everything in memory, to take a snapshot of it later
+    public ReplayRecorder(WorldState ws, MemoryStream target, bool anon) : this(ws, ReplayLogFormat.BinaryCompressed, true, target, anon, CompressionLevel.Fastest) { }
+
+    private static string FilePath(WorldState ws, DirectoryInfo targetDirectory, string logPrefix)
+    {
+        targetDirectory.Create();
+        return $"{targetDirectory.FullName}/{logPrefix}_{ws.CurrentTime:yyyy_MM_dd_HH_mm_ss}.log";
+    }
+
+    private ReplayRecorder(WorldState ws, ReplayLogFormat format, bool logInitialState, Stream stream, bool anon, CompressionLevel compression)
     {
         _ws = ws;
         Anonymous = anon;
-        targetDirectory.Create();
-        OutputPath = $"{targetDirectory.FullName}/{logPrefix}_{_ws.CurrentTime:yyyy_MM_dd_HH_mm_ss}.log";
-        Stream stream = new FileStream(OutputPath, FileMode.Create, FileAccess.Write, FileShare.Read);
         switch (format)
         {
             case ReplayLogFormat.BinaryCompressed:
                 WriteHeader(stream, ReplayLogFormatMagic.CompressedBinary);
-                stream = new BrotliStream(stream, CompressionLevel.Optimal, false);
+                stream = new BrotliStream(stream, compression, false);
                 _logger = new BinaryOutput(stream);
                 break;
             case ReplayLogFormat.BinaryUncompressed:
@@ -369,6 +384,15 @@ public sealed class ReplayRecorder : IDisposable
     {
         _subscription.Dispose();
         _logger.Dispose();
+    }
+
+    // a complete replay of what was recorded so far, while the recording goes on
+    public byte[] Snapshot(MemoryStream target)
+    {
+        _logger.Flush();
+        // the end of a Brotli stream, which comes only with the end of the recording; after a flush it can follow directly
+        const byte end = 0x03;
+        return [.. target.GetBuffer().AsSpan(0, (int)target.Length), end];
     }
 
     private unsafe void WriteHeader(Stream stream, FourCC magic)

@@ -2,6 +2,21 @@
 
 The release takes its text from the section of its version.
 
+## 1.1.0.0
+
+Ten additions, most of them about staying alive. Not tested in the game yet.
+
+- Survival: Learns from your fights how early you have to leave with your connection, and suggests a better time to spare. It can adjust it by itself, if you switch that on.
+- Survival: Looks at up to three mechanics that come next, and doesn't dodge into a spot that is hard to leave again.
+- Survival: Goes back to the flank or rear if the next attack needs it.
+- Survival: Uses Arm's Length or Surecast right before a knockback that would push you into danger. In fights without a module it learns how far attacks push and stands accordingly.
+- Survival: Defensive skills for every job, chosen by how hard the hit is. They are also used if there is no safe spot at all, which didn't work before.
+- Survival: Weak ranged attacks like Piercing Talon wait if you are back in reach within about a second.
+- Survival: How careful it is can be set by content. Savage, extreme and ultimate are strict, old duties without level sync relaxed.
+- Warnings: Large text and a sound with its own volume for when you walk yourself, only for hits that hurt.
+- Death recap: Every death can be watched again on the radar, with the safe spot marked.
+- Detection: What was learned can be shared with friends as text.
+
 ## 1.0.0.0
 
 The first version, based on Boss Mod 7.5.8.30. Not tested in the game yet.

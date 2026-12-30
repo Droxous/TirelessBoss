@@ -133,6 +133,7 @@ public sealed class SurvivalHud : UIWindow
     {
         HoldReason.RootsYou => "roots you",
         HoldReason.CastTooLong => "cast too long",
+        HoldReason.BackSoon => "back in reach soon",
         _ => "turns you back"
     };
 }

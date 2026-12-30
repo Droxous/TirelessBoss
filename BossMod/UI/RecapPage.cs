@@ -3,7 +3,7 @@ using Dalamud.Bindings.ImGui;
 
 namespace BossMod.UI;
 
-internal sealed class RecapPage(DeathRecap recap)
+internal sealed class RecapPage(DeathRecap recap, Action<string, DateTime> watch)
 {
     public void Draw()
     {
@@ -18,10 +18,14 @@ internal sealed class RecapPage(DeathRecap recap)
         }
 
         foreach (var death in recap.Deaths)
+        {
+            ImGui.PushID(death.At.GetHashCode());
             Draw(death);
+            ImGui.PopID();
+        }
     }
 
-    private static void Draw(DeathRecap.Death death)
+    private void Draw(DeathRecap.Death death)
     {
         using var card = Widgets.Card(Theme.Danger);
         using (Theme.StrongFont())
@@ -30,6 +34,9 @@ internal sealed class RecapPage(DeathRecap recap)
         Widgets.CardText($"{(death.Place.Length > 0 ? death.Place + ", " : "")}{death.At.ToLocalTime():HH:mm:ss}{(death.Overkill > 0 ? $", {death.Overkill:N0} damage more than you could take" : "")}", Theme.TextFaint);
         if (death.LastAction && death.LastActionAgo < 10)
             Widgets.CardText($"Your last action was {death.LastAction.Name()}, {death.LastActionAgo:f1} seconds before.", Theme.TextFaint);
+
+        if (death.Clip is { } clip && Widgets.Button($"Watch the last {DeathClips.Before:f0} seconds", icon: Dalamud.Interface.FontAwesomeIcon.Play))
+            watch(clip, death.At.AddSeconds(-DeathClips.Before));
 
         if (death.Hits.Count == 0)
             return;

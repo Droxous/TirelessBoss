@@ -1,5 +1,4 @@
 using System.IO;
-using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace BossMod.Survival;
@@ -22,17 +21,16 @@ public sealed class ShapeLearner(FileInfo? store = null)
     private const int Kept = 6;
     private const float Reliable = 1.5f; // right at the caster or the outer edge, positions are too rough to tell anything
     private static readonly float[] _usualHalfAngles = [10, 15, 22.5f, 30, 45, 60, 75, 90, 105, 120, 135, 150, 165];
-    private static readonly JsonSerializerOptions _json = new() { WriteIndented = false };
 
-    private readonly Dictionary<uint, Record> _records = Load(store);
     private bool _modified;
 
-    public int Count => _records.Count;
+    public int Count => Records.Count;
+    public Dictionary<uint, Record> Records { get; } = Store.Load<Dictionary<uint, Record>>(store);
 
     // cone: half angle in radians; donut: radius of the safe middle. Null as long as too little is known
     public Angle? HalfAngle(uint action, Angle fallback)
     {
-        if (!_records.TryGetValue(action, out var r) || r.Kind != Kind.Cone)
+        if (!Records.TryGetValue(action, out var r) || r.Kind != Kind.Cone)
             return null;
         // one odd observation, for example somebody who was dragged along by lag, must not decide anything; hence the second one
         var atLeast = r.Hit.Count > 1 ? r.Hit[1] : 0;
@@ -50,7 +48,7 @@ public sealed class ShapeLearner(FileInfo? store = null)
 
     public float? InnerRadius(uint action)
     {
-        if (!_records.TryGetValue(action, out var r) || r.Kind != Kind.Donut || r.Missed.Count < 2)
+        if (!Records.TryGetValue(action, out var r) || r.Kind != Kind.Donut || r.Missed.Count < 2)
             return null;
         var safe = r.Missed[1];
         return r.Hit.Count > 1 && r.Hit[1] <= safe ? null : safe;
@@ -65,8 +63,8 @@ public sealed class ShapeLearner(FileInfo? store = null)
             if (distance > range - Reliable || kind == Kind.Cone && distance < Reliable)
                 continue; // says nothing about the angle or the middle
 
-            if (!_records.TryGetValue(action, out var r) || r.Kind != kind)
-                _records[action] = r = new() { Kind = kind };
+            if (!Records.TryGetValue(action, out var r) || r.Kind != kind)
+                Records[action] = r = new() { Kind = kind };
 
             // the widest hit and the narrowest miss tell where the edge of a cone is; for the middle of a ring it is the other way around
             var value = kind == Kind.Cone ? Math.Abs((Angle.FromDirection(offset) - rotation).Normalized().Deg) : distance;
@@ -87,41 +85,49 @@ public sealed class ShapeLearner(FileInfo? store = null)
         _modified = true;
     }
 
+    // what others have seen counts like our own, but the same observation only once: nobody becomes a second witness by sending the code again
+    public void Merge(IReadOnlyDictionary<uint, Record>? others)
+    {
+        foreach (var (action, other) in others ?? new Dictionary<uint, Record>())
+        {
+            if (other == null || !Enum.IsDefined(other.Kind) || Records.Count >= AttackMemory.MaxEntries)
+                continue;
+            if (!Records.TryGetValue(action, out var r))
+                Records[action] = r = new() { Kind = other.Kind };
+            if (r.Kind != other.Kind)
+                continue;
+            var limit = r.Kind == Kind.Cone ? 180 : 100;
+            merge(r.Hit, other.Hit, limit, r.Kind == Kind.Cone);
+            merge(r.Missed, other.Missed, limit, r.Kind != Kind.Cone);
+        }
+
+        void merge(List<float> ours, List<float> theirs, float limit, bool largestFirst)
+        {
+            foreach (var values in theirs.Where(v => v >= 0 && v <= limit).Take(Kept).GroupBy(v => MathF.Round(v, 1)).ToList())
+                for (var i = ours.Count(v => Math.Abs(v - values.Key) < 0.05f); i < values.Count(); ++i)
+                    Insert(ours, values.Key, largestFirst);
+        }
+    }
+
+    public ShapeLearner Copy()
+    {
+        var copy = new ShapeLearner();
+        copy.Merge(Records);
+        return copy;
+    }
+
     public void Save()
     {
-        if (!_modified || store == null)
+        if (!_modified)
             return;
         _modified = false;
-        try
-        {
-            store.Directory?.Create();
-            File.WriteAllText(store.FullName, JsonSerializer.Serialize(_records, _json));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Service.Log($"[ShapeLearner] Could not save: {ex.Message}");
-        }
+        Store.Save(store, Records);
     }
 
     public void Forget()
     {
-        _records.Clear();
+        Records.Clear();
         _modified = true;
         Save();
-    }
-
-    private static Dictionary<uint, Record> Load(FileInfo? store)
-    {
-        if (store is not { Exists: true })
-            return [];
-        try
-        {
-            return JsonSerializer.Deserialize<Dictionary<uint, Record>>(File.ReadAllText(store.FullName)) ?? [];
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        {
-            Service.Log($"[ShapeLearner] Could not read what was learned before: {ex.Message}");
-            return [];
-        }
     }
 }

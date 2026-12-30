@@ -25,7 +25,7 @@ public sealed class MainWindow : UIWindow, IMediatorSubscriber
 
     public MediatorService MediatorService { get; }
 
-    public MainWindow(ConfigUI settings, RotationModuleManager rotation, BossModuleManager bossmods, AIHints hints, SurvivalGuard guard, DeathRecap recap, ShapeLearner learner, IMovementOverride movement, Func<string?> runningOriginal)
+    public MainWindow(ConfigUI settings, RotationModuleManager rotation, BossModuleManager bossmods, AIHints hints, SurvivalGuard guard, DeathRecap recap, ShapeLearner learner, AttackMemory memory, Tuning tuning, WarningSound sound, IMovementOverride movement, Action<string, DateTime> watch, Func<string?> runningOriginal)
         : base("Tireless Boss", false, new(1100, 720), ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)
     {
         _settings = settings;
@@ -35,8 +35,8 @@ public sealed class MainWindow : UIWindow, IMediatorSubscriber
         SizeConstraints = new() { MinimumSize = new(720, 460), MaximumSize = new(4000, 4000) };
 
         var home = new HomePage(rotation, bossmods, guard, runningOriginal, Show);
-        var survival = new SurvivalPage(guard, learner, movement);
-        var deaths = new RecapPage(recap);
+        var survival = new SurvivalPage(guard, learner, memory, tuning, sound, movement);
+        var deaths = new RecapPage(recap, watch);
         var look = new LookPage();
         _pages =
         [
