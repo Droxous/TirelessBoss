@@ -147,4 +147,10 @@ public readonly partial record struct Affliction(AfflictionKind Kind, Cure Cure 
         _english.Value?.GetRowOrDefault(id) is { StatusCategory: 2 } row ? Read(row.Description.ToString(), row.CanDispel) : null);
 
     public static Affliction? Of(uint status) => _known(status);
+
+    private static readonly Func<uint, bool> _vulnerability = Utils.Memoize((uint id) =>
+        _english.Value?.GetRowOrDefault(id)?.Name.ToString().Contains("Vulnerability Up", StringComparison.OrdinalIgnoreCase) ?? false);
+
+    // whoever carries one of these takes more damage than usual
+    public static bool IsVulnerability(uint status) => _vulnerability(status);
 }

@@ -416,7 +416,9 @@ sealed unsafe class WorldStateGameSync(
         var sharedTimelineState = obj->ObjectKind == ObjectKind.EventObj ? ((EventObject*)obj)->SharedTimelineState : (ushort)0;
         var renderFlags = (ulong)obj->RenderFlags;
 
-        var visibility = targetable ? DetermineVisibility(obj) : Visibility.Unknown;
+        // looking for walls takes time, and in a city nobody asks about most of what stands around
+        var matters = !friendly || inCombat || ws.Party.FindSlot(obj->EntityId) >= 0 || TargetSystem.Instance()->Target == obj;
+        var visibility = targetable && matters ? DetermineVisibility(obj) : Visibility.Unknown;
 
         if (act == null)
         {

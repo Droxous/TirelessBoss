@@ -33,7 +33,7 @@ public sealed class AttackMemory(FileInfo? store = null)
 
     public sealed class Content
     {
-        // the largest share of the full health that it took, by action; tanks take a lot less, so they are kept apart
+        // the largest share of the full health that it took lately, by action; tanks take a lot less, so they are kept apart
         public Dictionary<uint, float> Damage { get; init; } = [];
         public Dictionary<uint, float> TankDamage { get; init; } = [];
         public Dictionary<uint, Push> Pushes { get; init; } = [];
@@ -46,6 +46,7 @@ public sealed class AttackMemory(FileInfo? store = null)
     private const float MaxPush = 60;
     private const float MaxShare = 20;
     public const float MaxDwell = 15;
+    private const float Fading = 0.05f; // how much of the difference is forgotten each time an attack hits less hard
     private const int MaxSeen = 1000;
     private const int MaxPlaces = 8;
     private const float SameSpot = 3;
@@ -126,8 +127,25 @@ public sealed class AttackMemory(FileInfo? store = null)
 
     public void ObserveDamage(uint action, bool tank, int amount, uint maxHP)
     {
-        if (amount > 0 && maxHP > 0)
-            Raise(tank ? Known.TankDamage : Known.Damage, action, (float)amount / maxHP);
+        if (amount <= 0 || maxHP <= 0)
+            return;
+        var shares = tank ? Known.TankDamage : Known.Damage;
+        var share = (float)amount / maxHP;
+        // better gear and more levels make the same attack smaller; a lot smaller means a shield or a defensive skill, which says nothing
+        if (shares.TryGetValue(action, out var known) && known < MaxShare && share < known && share >= known / 2)
+        {
+            shares[action] = known - (known - share) * Fading;
+            _modified = true;
+            return;
+        }
+        Raise(shares, action, share);
+    }
+
+    // more than usual, because the player carried a debuff for that; still better than knowing nothing
+    public void ObserveWeakened(uint action, bool tank, int amount, uint maxHP)
+    {
+        if (!(tank ? Known.TankDamage : Known.Damage).ContainsKey(action))
+            ObserveDamage(action, tank, amount, maxHP);
     }
 
     public void ObservePush(uint action, Push push)

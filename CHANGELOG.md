@@ -2,6 +2,18 @@
 
 The release takes its text from the section of its version.
 
+## 1.5.0.0
+
+Less work for your computer. Not tested in the game yet.
+
+- Obstacle maps: Maps made with Tireless Navigation are only saved inside duties. In the open world there is one for the running fight, instead of a new saved one every few steps.
+- Obstacle maps: A new map no longer makes the plugin read all the others of the zone again, which could make the game stutter.
+- Attacks: Hits on somebody with a vulnerability debuff no longer make an attack look stronger than it is, and what was learned comes down again with better gear.
+- Warnings: While another plugin walks the character, warnings are shown, because nothing is dodged then. Before, it looked as if the plugin took care of it.
+- Death recap: In the open world only fights against big enemies are recorded.
+- Performance: Looks for walls only between you and what matters: enemies, whoever is fighting, your party and your target.
+- Knowledge: A crash while saving can't destroy what was learned any more.
+
 ## 1.4.0.0
 
 Debuffs you have to get rid of, and attacks that kill at once. Not tested in the game yet.

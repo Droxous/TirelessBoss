@@ -94,6 +94,29 @@ public sealed class KnowledgeTest
     }
 
     [TestMethod]
+    public void An_attack_that_hits_less_hard_for_a_long_time_counts_less()
+    {
+        var memory = new AttackMemory();
+        memory.ObserveDamage(1, false, 80000, 100000);
+        for (var i = 0; i < 100; ++i)
+            memory.ObserveDamage(1, false, 45000, 100000);
+        Assert.AreEqual(0.45f, memory.ExpectedShare(1, false)!.Value, 0.02f);
+        for (var i = 0; i < 100; ++i)
+            memory.ObserveDamage(1, false, 5000, 100000); // with a shield
+        Assert.AreEqual(0.45f, memory.ExpectedShare(1, false)!.Value, 0.02f);
+    }
+
+    [TestMethod]
+    public void A_hit_on_somebody_with_a_debuff_only_counts_if_nothing_else_is_known()
+    {
+        var memory = new AttackMemory();
+        memory.ObserveWeakened(1, false, 60000, 100000);
+        Assert.AreEqual(0.6f, memory.ExpectedShare(1, false)!.Value, 0.01f);
+        memory.ObserveWeakened(1, false, 90000, 100000);
+        Assert.AreEqual(0.6f, memory.ExpectedShare(1, false)!.Value, 0.01f);
+    }
+
+    [TestMethod]
     public void A_push_ends_where_the_game_would_put_us()
     {
         static WPos land(AttackMemory.Push push, WPos from)
