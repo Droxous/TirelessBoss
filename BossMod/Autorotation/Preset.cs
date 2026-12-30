@@ -71,7 +71,12 @@ public sealed record class Preset(string Name)
         return res;
     }
 
-    public StrategyValues ActiveStrategyOverrides(int moduleIndex) => ActiveStrategyOverrides(moduleIndex, CurrentModifiers());
+    public StrategyValues ActiveStrategyOverrides(int moduleIndex)
+    {
+        var m = Modules[moduleIndex];
+        var needsKeys = m.SerializedSettings.Any(s => s.Mod != Modifier.None) || m.TransientSettings.Any(s => s.Mod != Modifier.None);
+        return ActiveStrategyOverrides(moduleIndex, needsKeys ? CurrentModifiers() : Modifier.None);
+    }
 
     public static Modifier CurrentModifiers()
     {

@@ -42,6 +42,7 @@ internal sealed class TickService(
     WorldState worldstateGlobal,
     AIHintsBuilder hintsBuilder,
     SurvivalGuard survival,
+    FightControl fightControl,
     AIHints hintsGlobal,
     ConfigUI globalConfigUi,
     DeathRecap recap,
@@ -71,6 +72,7 @@ internal sealed class TickService(
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
+        rotation.Control = fightControl;
         Theme.LoadFonts(uiBuilder.FontAtlas);
         _wndMain = new(globalConfigUi, rotation, bossmod, hintsGlobal, survival, recap, learner, memory, tuning, _warningSound, movementOverride, replayManager.Open, () => BossModCompat.RunningOriginal(dalamud));
         _wndHud = new(worldstateGlobal, hintsGlobal, survival, camera);
@@ -130,10 +132,12 @@ internal sealed class TickService(
         wsSync.Update(_prevUpdateTime);
         bossmod.Update();
         zonemod.ActiveModule?.Update();
+        fightControl.Update(worldstateGlobal.Frame.Duration);
         hintsBuilder.Update(hintsGlobal, PartyState.PlayerSlot, moveImminent);
         amex.QueueManualActions();
         rotation.Update(amex.AnimationLockDelayEstimate, movementOverride.IsMoving(), condition[ConditionFlag.DutyRecorderPlayback]);
         survival.Update();
+        fightControl.RemoveJobSkills(hintsGlobal, worldstateGlobal.Party.Player());
         amex.FinishActionGather();
         recap.Update();
         tuning.Update();

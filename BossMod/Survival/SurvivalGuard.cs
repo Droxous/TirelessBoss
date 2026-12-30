@@ -1,3 +1,4 @@
+using BossMod.Autorotation;
 using BossMod.Interfaces;
 using BossMod.Services;
 
@@ -21,6 +22,7 @@ public sealed class SurvivalGuard : IDisposable
     private readonly IMovementOverride movement;
     private readonly IAmex amex;
     private readonly AttackMemory? memory;
+    private readonly FightControl? control;
     private readonly SurvivalConfig _config;
     private readonly EventSubscriptions _subscriptions;
     private readonly DangerScanner _scanner = new();
@@ -38,13 +40,14 @@ public sealed class SurvivalGuard : IDisposable
     private DateTime _doNotRepeatBefore;
     private DateTime _lastInside;
 
-    public SurvivalGuard(WorldState ws, AIHints hints, IMovementOverride movement, IAmex amex, ConfigRoot configRoot, AttackMemory? memory = null)
+    public SurvivalGuard(WorldState ws, AIHints hints, IMovementOverride movement, IAmex amex, ConfigRoot configRoot, AttackMemory? memory = null, FightControl? control = null)
     {
         this.ws = ws;
         this.hints = hints;
         this.movement = movement;
         this.amex = amex;
         this.memory = memory;
+        this.control = control;
         _config = configRoot.Get<SurvivalConfig>();
         _subscriptions = new(ws.Client.ActionRequested.Subscribe(op => ActionUsed(op.Request.Action)));
     }
@@ -200,8 +203,8 @@ public sealed class SurvivalGuard : IDisposable
 
     private void Defend(Actor player)
     {
-        if (!_config.UseMitigation || ws.CurrentTime < _doNotRepeatBefore)
-            return;
+        if (!_config.UseMitigation || ws.CurrentTime < _doNotRepeatBefore || control?.Applies(player) == true)
+            return; // whoever fights also takes care of defensive skills
 
         var left = (float)(player.HPMP.CurHP + player.HPMP.Shield) / Math.Max(1, player.HPMP.MaxHP);
         foreach (var defense in EscapeTools.Choose(player.Class, ExpectedShare, left))
@@ -279,5 +282,7 @@ public sealed class SurvivalGuard : IDisposable
     }
 
     public static float AttackRange(Actor player, Actor? target)
-        => target == null ? 0 : player.HitboxRadius + target.HitboxRadius + (player.Role is Role.Tank or Role.Melee ? MeleeReach : RangedReach);
+        => target == null ? 0 : player.HitboxRadius + target.HitboxRadius + Reach(player);
+
+    public static float Reach(Actor player) => player.Role is Role.Tank or Role.Melee ? MeleeReach : RangedReach;
 }

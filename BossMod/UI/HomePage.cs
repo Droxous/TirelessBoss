@@ -60,6 +60,8 @@ internal sealed class HomePage(RotationModuleManager rotation, BossModuleManager
         using var card = Widgets.Card();
         if (rotation.IsForceDisabled)
             Widgets.CardText("Everything is stopped. Press Resume at the top to go on.", Theme.Warning);
+        else if (rotation.Control?.Owner is { } owner)
+            Widgets.CardText($"{owner} attacks, heals and uses defensive skills. Tireless Boss moves you and keeps you out of danger.", Theme.Good);
         else if (rotation.Presets.Count == 0)
             Widgets.CardText("You press all buttons yourself. Pick a preset to have it done for you.", Theme.TextMuted);
         else

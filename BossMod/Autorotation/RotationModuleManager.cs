@@ -24,6 +24,7 @@ public sealed class RotationModuleManager : IDisposable
     public int PlayerSlot; // TODO: reconsider, we rely on too many things in clientstate...
     public readonly AIHints Hints;
     public PlanExecution? Planner { get; private set; }
+    public FightControl? Control { get; set; } // only set for the real game, not for replays
     private readonly PartyRolesConfig _prc = Service.Config.Get<PartyRolesConfig>();
     private readonly EventSubscriptions _subscriptions;
     private List<(int index, ActiveModule module)>? _activeModules;
@@ -155,11 +156,24 @@ public sealed class RotationModuleManager : IDisposable
 
         // auto actions
         var target = Hints.ForcedTarget ?? WorldState.Actors.Find(Player?.TargetID ?? 0);
+        var goalFor = Control?.Applies(Player) == true ? Player : null; // set if another plugin fights and the goal is still missing
+        var othersFight = goalFor != null;
         foreach (var (slot, m) in _activeModules ?? [])
         {
+            if (othersFight && !FightControl.OnlyHelps(m.Definition, m.Module.GetType()))
+                continue;
+            if (goalFor != null && m.Definition.Order == RotationModuleOrder.Movement)
+            {
+                Control!.AddGoal(Hints, WorldState, goalFor, target);
+                goalFor = null;
+            }
+
             var values = Presets.BoundSafeAt(slot)?.ActiveStrategyOverrides(m.DataIndex) ?? Planner?.ActiveStrategyOverrides(m.DataIndex, WorldState, PlayerSlot) ?? throw new InvalidOperationException("Both preset and plan are null, but there are active modules");
             m.Module.Execute(values, ref target, estimatedAnimLockDelay, isMoving);
         }
+
+        if (goalFor != null)
+            Control!.AddGoal(Hints, WorldState, goalFor, target); // nothing walks there, but leaving a mechanic looks at the wanted side too
     }
 
     public Actor? ResolveTargetOverride(StrategyTarget strategy, int param) => strategy switch
