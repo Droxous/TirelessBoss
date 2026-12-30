@@ -1,4 +1,5 @@
 using Autofac.Features.AttributeFilters;
+using Dalamud.Plugin.Ipc;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Reflection;
@@ -314,6 +315,11 @@ public sealed class ObstacleMapManager : IDisposable
         }
     }
 
+    // vnavmesh makes complete maps itself. Tireless Navigation answers for it too, but not this call; it tells the height of the ground instead
+    private ICallGateSubscriber<Vector3, string, float, Vector3, Vector3, (Vector3, Vector3)> BuildBitmap => field ??= Service.PluginInterface.GetIpcSubscriber<Vector3, string, float, Vector3, Vector3, (Vector3, Vector3)>("vnavmesh.Nav.BuildBitmapBounded");
+    private ICallGateSubscriber<Vector3, float, float, CancellationToken, Task<(Vector2 Origin, int Size, float[] Heights)?>> GetGrid => field ??= Service.PluginInterface.GetIpcSubscriber<Vector3, float, float, CancellationToken, Task<(Vector2 Origin, int Size, float[] Heights)?>>("MappingTheRealm.GetWalkableGrid");
+    public bool UsesTirelessNavigation => !BuildBitmap.HasFunction && GetGrid.HasFunction;
+
     public bool GenerateMap(Vector3 centerWorld, float radius, bool writeToFile, bool insertAtFront)
     {
         if (_resetLock.IsHeldByCurrentThread)
@@ -328,6 +334,12 @@ public sealed class ObstacleMapManager : IDisposable
         if (_generationTask is { IsCompleted: false })
             return false;
 
+        if (UsesTirelessNavigation)
+        {
+            _generationTask = GenerateFromNavigation(centerWorld, radius, writeToFile, insertAtFront);
+            return true;
+        }
+
         _generationTask = Service.Framework.RunOnTick(() =>
         {
             var minBounds = new Vector3(centerWorld.X - radius, -1024, centerWorld.Z - radius);
@@ -338,8 +350,7 @@ public sealed class ObstacleMapManager : IDisposable
 
             try
             {
-                var build = Service.PluginInterface.GetIpcSubscriber<Vector3, string, float, Vector3, Vector3, (Vector3, Vector3)>("vnavmesh.Nav.BuildBitmapBounded");
-                var (actualMin, actualMax) = build.InvokeFunc(centerWorld, fullPath, pixelSize, minBounds, maxBounds);
+                var (actualMin, actualMax) = BuildBitmap.InvokeFunc(centerWorld, fullPath, pixelSize, minBounds, maxBounds);
 
                 using var stream = File.OpenRead(fullPath);
                 // make y bounds permissive for jumping + bits of terrain that are slightly lower than the rasterized mesh
@@ -350,22 +361,7 @@ public sealed class ObstacleMapManager : IDisposable
                 var vh = Math.Min(60, (int)(max.Z - min.Z));
                 var entry = new ObstacleMapDatabase.Entry(min, max, new(actualMin.XZ()), vw, vh, filename);
                 var bitmap = new Bitmap(stream);
-                if (writeToFile)
-                {
-                    var entryList = Database.Entries.GetOrAdd(CurrentKey());
-                    if (insertAtFront)
-                        entryList.Insert(0, entry);
-                    else
-                        entryList.Add(entry);
-                    SaveDatabase(false);
-                }
-                else
-                {
-                    lock (_tempMapLock)
-                    {
-                        _tempMap = (entry, bitmap);
-                    }
-                }
+                AddMap(entry, bitmap, writeToFile, insertAtFront);
             }
             catch (Exception ex)
             {
@@ -388,6 +384,61 @@ public sealed class ObstacleMapManager : IDisposable
             }
         }, delayTicks: 1);
         return true;
+    }
+
+    private async Task GenerateFromNavigation(Vector3 centerWorld, float radius, bool writeToFile, bool insertAtFront)
+    {
+        try
+        {
+            var key = CurrentKey();
+            var gridRadius = Math.Min(radius, WalkableMap.MaxRadius);
+            var grid = await Service.Framework.RunOnTick(() => GetGrid.InvokeFunc(centerWorld, gridRadius, WalkableMap.CellSize, CancellationToken.None), delayTicks: 1).ConfigureAwait(false);
+            if (grid is not { } g)
+                return; // its map of the zone isn't ready yet
+
+            var margin = radius > gridRadius ? WalkableMap.Margin : 0;
+            var map = await Task.Run(() => WalkableMap.Build(g.Origin, g.Size, g.Heights, centerWorld, margin, Path.GetRandomFileName() + ".bmp")).ConfigureAwait(false);
+            if (map is not { } m)
+                return; // not on the ground
+
+            await Service.Framework.RunOnTick(() =>
+            {
+                if (CurrentKey() != key)
+                    return;
+                if (writeToFile)
+                {
+                    m.Entry.Filename = GeneratePersistentMapName();
+                    m.Data.Save(GeneratedFilename(m.Entry.Filename));
+                }
+                Service.Log($"obstacle map from Tireless Navigation with bounds {m.Entry.MinBounds} <-> {m.Entry.MaxBounds}");
+                AddMap(m.Entry, m.Data, writeToFile, insertAtFront);
+            }).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Service.Log($"Obstacle map generation failed: {ex}");
+            throw;
+        }
+    }
+
+    private void AddMap(ObstacleMapDatabase.Entry entry, Bitmap bitmap, bool writeToFile, bool insertAtFront)
+    {
+        if (writeToFile)
+        {
+            var entryList = Database.Entries.GetOrAdd(CurrentKey());
+            if (insertAtFront)
+                entryList.Insert(0, entry);
+            else
+                entryList.Add(entry);
+            SaveDatabase(false);
+        }
+        else
+        {
+            lock (_tempMapLock)
+            {
+                _tempMap = (entry, bitmap);
+            }
+        }
     }
 
     public bool ClearTempMap()
