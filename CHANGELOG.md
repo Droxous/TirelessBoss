@@ -2,6 +2,12 @@
 
 The release takes its text from the section of its version.
 
+## 1.3.0.0
+
+Not tested in the game yet.
+
+- Obstacle maps: For places without a ready-made map, one is now made with Tireless Navigation too. Before, that needed vnavmesh. If vnavmesh is installed, nothing changes.
+
 ## 1.2.0.0
 
 Works together with Tireless Combat. Not tested in the game yet.
