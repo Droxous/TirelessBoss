@@ -20,9 +20,11 @@ public sealed class SurvivalGuardTest : IDisposable
     {
         public bool Requested;
         public bool Relative;
+        public bool Led;
         public bool IsMoving() => Requested;
         public bool IsMoveRequested() => Requested;
         public bool IsForceUnblocked() => false;
+        public bool FollowPathActive() => Led;
         public WDir UserMove => default;
         public bool TurningChangesCourse => Relative && Requested;
     }
@@ -123,6 +125,17 @@ public sealed class SurvivalGuardTest : IDisposable
         Assert.IsFalse(used.Any(u => u.Distance < 10 && u.Action == Talon), "used Piercing Talon inside of the circle");
         Assert.IsTrue(used.Any(u => u.Distance < 10 && u.Action == Litany), "buffs have to go on");
         Assert.IsTrue(used.Any(u => u.Distance > 11 && u.Action == Talon), "attacks have to go on outside");
+    }
+
+    [TestMethod]
+    public void It_does_not_claim_to_move_while_another_plugin_walks()
+    {
+        Frame(10, 3, default);
+        Assert.IsTrue(_guard.WillMove);
+        _movement.Led = true;
+        for (var i = 0; i < 60; ++i)
+            Frame(10, 3, default);
+        Assert.IsFalse(_guard.WillMove || _guard.MovesPlayer);
     }
 
     [TestMethod]

@@ -663,6 +663,7 @@ public sealed class AIHintsBuilder : IDisposable
 
     private void Remember(ActorCastEvent ev)
     {
+        var hardest = new (int Damage, uint MaxHP)[2]; // for tanks and for everybody else, one attack counts only once
         foreach (var target in ev.Targets)
         {
             if (_ws.Party.FindSlot(target.ID) < 0 || _ws.Actors.Find(target.ID) is not { } member)
@@ -677,8 +678,14 @@ public sealed class AIHintsBuilder : IDisposable
                 else if (AttackMemory.Read(effect) is { } push)
                     _memory.ObservePush(ev.Action.ID, push);
             }
-            _memory.ObserveDamage(ev.Action.ID, member.Role == Role.Tank, damage, member.HPMP.MaxHP);
+            var tank = member.Role == Role.Tank;
+            if (member.Statuses.Any(s => s.ID != 0 && Affliction.IsVulnerability(s.ID)))
+                _memory.ObserveWeakened(ev.Action.ID, tank, damage, member.HPMP.MaxHP);
+            else if ((ulong)damage * hardest[tank ? 1 : 0].MaxHP >= (ulong)hardest[tank ? 1 : 0].Damage * member.HPMP.MaxHP)
+                hardest[tank ? 1 : 0] = (damage, member.HPMP.MaxHP);
         }
+        for (var i = 0; i < hardest.Length; ++i)
+            _memory.ObserveDamage(ev.Action.ID, i == 1, hardest[i].Damage, hardest[i].MaxHP);
     }
 
     private void OnIconAppeared(Actor actor, uint icon, ulong targetID)

@@ -11,6 +11,7 @@ public sealed class DeathClips : IDisposable
     private const float After = 3;
     private const int KeepFiles = 20;
     private const long MaxSize = 64 << 20;
+    private const long BigEnemy = 10; // times the health of the player
 
     private readonly WorldState _ws;
     private readonly SurvivalConfig _config;
@@ -48,12 +49,16 @@ public sealed class DeathClips : IDisposable
             Write();
 
         // the fight goes on without us; and dying ends it only after the last seconds are in
-        var fighting = _finishAt != default || _ws.Party.WithoutSlot(true).Any(p => p.InCombat);
+        var fighting = _finishAt != default || _ws.Party.WithoutSlot(true).Any(p => p.InCombat) && (IsRunning || IsWorthIt());
         if (!_config.RecordDeaths || !fighting || _memory?.Length > MaxSize)
             Stop();
         else
             _recorder ??= new(_ws, _memory = new(), _replayConfig.Anonymize);
     }
+
+    // writing everything down takes time on every frame, and nobody watches a fight against a marmot again
+    private bool IsWorthIt() => _ws.CurrentCFCID != 0
+        || _ws.Party.Player() is { } player && _ws.Actors.Any(a => a.Type == ActorType.Enemy && !a.IsAlly && a.InCombat && a.HPMP.MaxHP >= player.HPMP.MaxHP * BigEnemy);
 
     // calls back with the path of the file as soon as it is there
     public void Keep(Action<string> finished)
