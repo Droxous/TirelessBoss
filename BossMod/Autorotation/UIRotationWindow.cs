@@ -53,6 +53,9 @@ public sealed class UIRotationWindow : UIWindow
         if (_mgr.IsForceDisabled)
             UIMisc.Banner(FontAwesomeIcon.Ban, "Autorotation is disabled. Click Disabled again or pick a preset to re-enable it.", UIMisc.ColorDanger);
 
+        if (_mgr.Control?.Owner is { } owner)
+            UIMisc.Banner(FontAwesomeIcon.InfoCircle, $"{owner} is fighting. Presets only move you until it stops.", UIMisc.ColorGood);
+
         var dups = _mgr.DuplicateModules.ToList();
         if (dups.Count > 0)
             UIMisc.Banner(FontAwesomeIcon.ExclamationTriangle, $"Multiple copies of the same module are active ({string.Join(", ", dups.Select(d => d.Name))}). Only one of each will execute.", UIMisc.ColorWarning);

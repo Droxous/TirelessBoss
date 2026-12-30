@@ -2,6 +2,19 @@
 
 The release takes its text from the section of its version.
 
+## 1.2.0.0
+
+Works together with Tireless Combat. Not tested in the game yet.
+
+- Rotations: Another plugin can take over the fight. Until it gives it back, rotations, target choice and defensive skills stay off here, while moving and dodging go on. If that plugin crashes or is switched off, everything comes back after three seconds.
+- Rotations: While another plugin fights, the character still walks up to the target, and to its flank or rear if the next attack needs it.
+- Fights: Scripts of single fights leave the skills of your job to the plugin that fights. Skills of the duty, items and everything that gets you out of danger stay. When you play somebody else in a story fight, nothing changes.
+- For other plugins: New calls for danger, coming hits, targets, debuffs, downtime, and whether an attack should wait. They are listed in the README.
+
+## 1.1.1.0
+
+- Other plugins: Tells Tireless Duty when you stand in danger and what killed you, so that it waits with walking on and learns from defeats.
+
 ## 1.1.0.0
 
 Ten additions, most of them about staying alive. Not tested in the game yet.

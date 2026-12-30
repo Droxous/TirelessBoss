@@ -45,6 +45,7 @@ public sealed class SurvivalGuardTest : IDisposable
     private static readonly ActionID ArmsLength = ActionID.MakeSpell(ClassShared.AID.ArmsLength);
     private static readonly ActionID Feint = ActionID.MakeSpell(ClassShared.AID.Feint);
     private readonly AttackMemory _memory = new();
+    private readonly BossMod.Autorotation.FightControl _control = new();
     private readonly SurvivalGuard _guard;
     private readonly Actor _player;
     private readonly Actor _boss;
@@ -70,7 +71,7 @@ public sealed class SurvivalGuardTest : IDisposable
 
     public SurvivalGuardTest()
     {
-        _guard = new(_ws, _hints, _movement, new Actions(), new ConfigRoot(new FileInfo("no-such-file")).Loaded(), _memory);
+        _guard = new(_ws, _hints, _movement, new Actions(), new ConfigRoot(new FileInfo("no-such-file")).Loaded(), _memory, _control);
         _ws.Execute(new ActorState.OpCreate(1, 0, 0, 0, "Player", 0, ActorType.Player, Class.DRG, 100, new(5, 0, 0, -MathF.PI / 2), 0.5f, new(100000, 100000, 0, 10000, 10000), true, true, 0, 0));
         _ws.Execute(new ActorState.OpCreate(2, 0, 2, 0, "Boss", 0, ActorType.Enemy, Class.None, 100, default, 3, new(1000000, 1000000, 0, 0, 0), true, false, 0, 0));
         _ws.Execute(new PartyState.OpModify(0, new PartyState.Member(1, 1, false, AllianceLetter.None)));
@@ -138,6 +139,18 @@ public sealed class SurvivalGuardTest : IDisposable
         // the whole arena goes off
         Assert.AreEqual(Thrust, Frame(100, 4, default, Thrust));
         _time = 3;
+        Assert.AreEqual(Feint, Frame(100, 4, default, Thrust));
+    }
+
+    [TestMethod]
+    public void Whoever_fights_also_uses_the_defensive_skills()
+    {
+        _control.TakeOver("Tireless Combat");
+        _time = 3;
+        Assert.AreEqual(Thrust, Frame(100, 4, default, Thrust));
+        // getting out of danger stays here
+        Assert.AreEqual(ArmsLength, Frame(0.1f, 0, default, h => h.Knockbacks.Add((World.In(_time + 1), true)), Thrust));
+        _control.GiveBack("Tireless Combat");
         Assert.AreEqual(Feint, Frame(100, 4, default, Thrust));
     }
 

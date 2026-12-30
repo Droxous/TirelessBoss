@@ -36,6 +36,7 @@ public sealed class DeathRecap : IDisposable
     private (ActionID Action, DateTime At) _lastAction;
 
     public List<Death> Deaths { get; } = []; // latest first
+    public int Count { get; private set; } // since the start, also those that are no longer kept
 
     public DeathRecap(WorldState ws, SurvivalGuard guard, DeathClips? clips = null)
     {
@@ -103,6 +104,7 @@ public sealed class DeathRecap : IDisposable
         _hits.Clear();
         _clips?.Keep(path => death.Clip = path);
         Deaths.Insert(0, death);
+        ++Count;
         if (Deaths.Count > KeepDeaths)
             Deaths.RemoveAt(KeepDeaths);
         if (_config.DeathMessage && !Service.IsMock)
@@ -115,6 +117,8 @@ public sealed class DeathRecap : IDisposable
             return ModuleViewer.FixCase(duty.Name);
         return Service.LuminaRow<Lumina.Excel.Sheets.TerritoryType>(_ws.CurrentZone)?.PlaceName.ValueNullable?.Name.ToString() ?? "";
     }
+
+    public static string Summary(Death death) => $"{Headline(death)} {Advice(death)}";
 
     public static string Headline(Death death)
         => death.Killer is { } hit ? $"{Describe(hit)} killed you with {hit.Amount:N0} damage." : "You died without a direct hit, most likely from damage over time or a fall.";
