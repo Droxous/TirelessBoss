@@ -22,6 +22,8 @@ public readonly record struct DangerReport(DangerLevel Level)
     public float ExitDistance { get; init; }
     public ulong Source { get; init; } // what the zone belongs to, usually the caster
     public bool Lingering { get; init; } // the area hurts all the time rather than once
+    public bool Deadly { get; init; } // standing there means death
+    public bool IsCure => Source == DebuffWatch.CureZone; // nothing hits here, but a debuff has to come off somewhere else
 
     public bool Fleeing { get; init; } // the player is on the way out
     public bool JustOut { get; init; } // past the edge, but only by a moment
@@ -36,6 +38,7 @@ public sealed class DangerScanner
 {
     public const float Step = 0.5f; // distance between two spots that are tried
     public const float Padding = 0.3f; // go this much further than the very edge
+    private const float DeadlyMargin = 0.3f; // leave this much earlier if staying means death
     private const float NearReach = 8;
     private const float MiddleReach = 16;
     private const float FarReach = 40;
@@ -61,7 +64,10 @@ public sealed class DangerScanner
     private readonly List<(float Time, List<Sdf> Shapes)> _waves = []; // what comes after the first hit
     private ArenaGrid? _grid;
     private float _padding;
-    private (DateTime At, DateTime HitAt, int NumZones, Candidate? Exit, bool Slow) _last;
+    private readonly (DateTime At, DateTime HitAt, int NumZones, Candidate? Exit, bool Slow)[] _last = new (DateTime, DateTime, int, Candidate?, bool)[3]; // for each way to look at the areas
+    private int _attempt;
+    private readonly List<(Sdf shape, DateTime activation, ulong tag)> _fewer = [];
+    private List<(Sdf shape, DateTime activation, ulong tag)> _zones = []; // what has to be avoided at all
 
     public DangerReport Scan(AIHints hints, in Request req)
     {
@@ -69,7 +75,8 @@ public sealed class DangerScanner
         DateTime hitAt = default;
         ulong source = 0;
         var speed = Math.Max(req.Speed, 1);
-        foreach (var (shape, activation, tag) in hints.ForbiddenZones)
+        _zones = hints.ForbiddenZones;
+        foreach (var (shape, activation, tag) in _zones)
         {
             if (!shape.Check(req.Position))
                 continue;
@@ -80,23 +87,71 @@ public sealed class DangerScanner
         if (first == float.MaxValue)
             return default;
 
-        var lingering = hitAt <= req.Now;
+        var lingering = hitAt <= req.Now && source != DebuffWatch.CureZone;
         _grid = hints.PathfindMapBounds is ArenaBoundsCustom custom ? ArenaGrid.Of(custom) : null;
-        _onTheWay.Clear();
-        foreach (var (shape, activation, _) in hints.ForbiddenZones)
-            if (!shape.Check(req.Position))
-                _onTheWay.Add((shape, SecondsToLeave(activation, req.Now, req.Rtt)));
+        _attempt = 0;
+        CollectOnTheWay(req);
 
         var exit = FindExit(hints, req, first, hitAt, speed);
+        if (exit == null && Compromise(hints, req, speed) is { } last)
+            (exit, first, hitAt, source, lingering) = (last.Exit, last.Time, last.HitAt, last.Source, false);
         if (exit is not { } e)
-            return new(DangerLevel.Unavoidable) { HitAt = hitAt, TimeToHit = first, Source = source, Lingering = lingering };
+            return new(DangerLevel.Unavoidable) { HitAt = hitAt, TimeToHit = first, Source = source, Lingering = lingering, Deadly = IsDeadly(hints, hitAt, source) };
 
         var walk = e.Distance / speed;
         var slack = first - walk;
         // the margin for ping and server is generous, so the attack is only certain to hit once even that isn't enough
-        var certain = !lingering && (hitAt - req.Now).TotalSeconds < walk;
-        var level = certain ? DangerLevel.TooLate : slack <= req.LeaveMargin ? DangerLevel.Leave : DangerLevel.Watch;
-        return new(level) { HitAt = hitAt, TimeToHit = first, Slack = slack, Exit = e.Position, ExitDistance = e.Distance, Source = source, Lingering = lingering };
+        var certain = !lingering && source != DebuffWatch.CureZone && (hitAt - req.Now).TotalSeconds < walk;
+        var deadly = IsDeadly(hints, hitAt, source);
+        var level = certain ? DangerLevel.TooLate : slack <= req.LeaveMargin + (deadly ? DeadlyMargin : 0) ? DangerLevel.Leave : DangerLevel.Watch;
+        return new(level) { HitAt = hitAt, TimeToHit = first, Slack = slack, Exit = e.Position, ExitDistance = e.Distance, Source = source, Lingering = lingering, Deadly = deadly };
+    }
+
+    // no spot is safe from everything: then being hit by what doesn't kill is the better deal, and getting rid of a debuff comes last
+    private (Candidate Exit, float Time, DateTime HitAt, ulong Source)? Compromise(AIHints hints, in Request req, float speed)
+    {
+        for (var attempt = 0; attempt < 2; ++attempt)
+        {
+            _fewer.Clear();
+            (float Time, DateTime HitAt, ulong Source) first = (float.MaxValue, default, 0);
+            foreach (var zone in hints.ForbiddenZones)
+            {
+                if (attempt == 0 ? !IsDeadly(hints, zone.activation, zone.tag) : zone.tag == DebuffWatch.CureZone)
+                    continue;
+                _fewer.Add(zone);
+                if (zone.shape.Check(req.Position) && SecondsToLeave(zone.activation, req.Now, req.Rtt) is var time && time < first.Time)
+                    first = (time, zone.activation, zone.tag);
+            }
+            if (first.Time == float.MaxValue || _fewer.Count == hints.ForbiddenZones.Count)
+                continue;
+            _zones = _fewer;
+            _attempt = attempt + 1;
+            CollectOnTheWay(req);
+            if (FindExit(hints, req, first.Time, first.HitAt, speed) is { } exit)
+                return (exit, first.Time, first.HitAt, first.Source);
+        }
+        return null;
+    }
+
+    private void CollectOnTheWay(in Request req)
+    {
+        _onTheWay.Clear();
+        foreach (var (shape, activation, _) in _zones)
+            if (!shape.Check(req.Position))
+                _onTheWay.Add((shape, SecondsToLeave(activation, req.Now, req.Rtt)));
+    }
+
+    // modules don't say which enemy an area belongs to, but both end at the same time
+    public static bool IsDeadly(AIHints hints, DateTime activation, ulong tag)
+    {
+        if (tag == DebuffWatch.CureZone)
+            return hints.Affliction.What.Deadly;
+        if (hints.Affliction.What.Kind == AfflictionKind.NextHit && activation != default)
+            return true;
+        foreach (var hit in hints.LethalHits)
+            if (tag == hit.Source || tag == 0 && Math.Abs((hit.At - activation).TotalSeconds) < LethalHit.SameTime)
+                return true;
+        return false;
     }
 
     public static float SecondsToLeave(DateTime activation, DateTime now, float rtt)
@@ -157,12 +212,12 @@ public sealed class DangerScanner
     private Candidate? FindExit(AIHints hints, in Request req, float timeToHit, DateTime hitAt, float speed)
     {
         // if finding the way took long, keep it for a moment instead of doing it again every frame
-        var age = (req.Now - _last.At).TotalSeconds;
-        if (_last.Slow && age is >= 0 and < SlowInterval && _last.NumZones == hints.ForbiddenZones.Count && Math.Abs((_last.HitAt - hitAt).TotalSeconds) < 0.1)
+        var age = (req.Now - _last[_attempt].At).TotalSeconds;
+        if (_last[_attempt].Slow && age is >= 0 and < SlowInterval && _last[_attempt].NumZones == _zones.Count && Math.Abs((_last[_attempt].HitAt - hitAt).TotalSeconds) < 0.1)
         {
-            if (_last.Exit is not { } known)
+            if (_last[_attempt].Exit is not { } known)
                 return null;
-            if (IsSpotSafe(hints, known.Position, hitAt))
+            if (_zones == _fewer || IsSpotSafe(hints, known.Position, hitAt))
                 return known with { Distance = (known.Position - req.Position).Length() };
         }
 
@@ -173,7 +228,7 @@ public sealed class DangerScanner
             ?? FindExit(hints, req, timeToHit, speed, MiddleReach, SameHit, Padding)
             ?? FindExit(hints, req, timeToHit, speed, FarReach, SameHit, Padding)
             ?? FindExit(hints, req, timeToHit, speed, FarReach, 0.1f, 0);
-        _last = (req.Now, hitAt, hints.ForbiddenZones.Count, exit, Stopwatch.GetElapsedTime(started).TotalMilliseconds > SlowMilliseconds);
+        _last[_attempt] = (req.Now, hitAt, _zones.Count, exit, Stopwatch.GetElapsedTime(started).TotalMilliseconds > SlowMilliseconds);
         return exit;
     }
 
@@ -181,7 +236,7 @@ public sealed class DangerScanner
     {
         _padding = padding;
         _blocking.Clear();
-        foreach (var (shape, activation, _) in hints.ForbiddenZones)
+        foreach (var (shape, activation, _) in _zones)
         {
             var time = SecondsToLeave(activation, req.Now, req.Rtt);
             if (time <= timeToHit + horizon)
@@ -266,7 +321,7 @@ public sealed class DangerScanner
     private void CollectWaves(AIHints hints, in Request req, float from)
     {
         _waves.Clear();
-        foreach (var (shape, activation, _) in hints.ForbiddenZones) // sorted by time
+        foreach (var (shape, activation, _) in _zones) // sorted by time
         {
             var time = SecondsToLeave(activation, req.Now, req.Rtt);
             if (time <= from || time > from + LookAhead)

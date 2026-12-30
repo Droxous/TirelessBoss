@@ -223,6 +223,10 @@ public sealed class AIHints
     public Survival.DangerReport Danger;
     public (ActionID Action, Survival.HoldReason Reason) HeldAction;
 
+    // the debuff of the player that matters most, and attacks that kill the player, by time
+    public Survival.AfflictionReport Affliction;
+    public List<Survival.LethalHit> LethalHits = [];
+
     // set if the kind of content asks for something else than the general setting
     public Survival.SurvivalConfig.GuardMode? GuardMode;
 
@@ -276,6 +280,8 @@ public sealed class AIHints
         WantCancelCast = false;
         Danger = default;
         HeldAction = default;
+        Affliction = default;
+        LethalHits.Clear();
         GuardMode = null;
         BackInReachIn = float.MaxValue;
         Knockbacks.Clear();
@@ -354,6 +360,7 @@ public sealed class AIHints
         ForbiddenDirections.SortBy(e => e.activation);
         PredictedDamage.SortBy(e => e.Activation);
         Knockbacks.SortBy(e => e.Activation);
+        LethalHits.SortBy(e => e.At);
     }
 
     public void InitPathfindMap(Pathfinding.Map map)

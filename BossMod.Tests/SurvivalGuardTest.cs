@@ -239,6 +239,50 @@ public sealed class SurvivalGuardTest : IDisposable
     }
 
     [TestMethod]
+    public void It_keeps_moving_near_the_same_spot_when_standing_still_would_freeze()
+    {
+        var start = _player.Position;
+        for (var i = 0; i < 200; ++i)
+        {
+            Frame(0.1f, 0, _hints.ForcedMovement is { } way ? new(way.X, way.Z) : default, h => h.AddSpecialMode(AIHints.SpecialMode.MustMove, World.In(0)));
+            Assert.IsTrue(_hints.ForcedMovement is { } now && now != default, $"stood still in frame {i}");
+            Assert.IsTrue((_player.Position - start).Length() < 3, "ran away");
+        }
+        Frame(0.1f, 0, default);
+        Assert.IsNull(_hints.ForcedMovement);
+    }
+
+    [TestMethod]
+    public void It_rather_freezes_than_walks_into_something()
+    {
+        Frame(0.1f, 0, default, h =>
+        {
+            h.AddSpecialMode(AIHints.SpecialMode.MustMove, World.In(0));
+            h.AddForbiddenZone(ShapeDistance.Donut(_player.Position, 0.5f, 60), World.In(0.5f), 2);
+        });
+        Assert.IsNull(_hints.ForcedMovement);
+    }
+
+    [TestMethod]
+    public void It_does_not_walk_out_of_an_area_that_kills_whoever_leaves()
+    {
+        Frame(10, 0.5f, default, h => h.Affliction = new(1, "Hellish Earth", new(AfflictionKind.Confined, Deadly: true)));
+        Assert.IsNull(_hints.ForcedMovement);
+        Frame(10, 0.5f, default);
+        Assert.IsNotNull(_hints.ForcedMovement);
+    }
+
+    [TestMethod]
+    public void A_deadly_attack_at_the_player_gets_a_defensive_skill()
+    {
+        _memory.ObserveKill(77, false);
+        var lethal = new LethalHit(2, ActionID.MakeSpell((DRG.AID)77), World.In(1)) { AtPlayer = true };
+        Assert.AreEqual(Thrust, Frame(0.1f, 0, default, h => h.LethalHits.Add(lethal with { At = World.In(4) }), Thrust));
+        Assert.AreEqual(Thrust, Frame(0.1f, 0, default, h => h.LethalHits.Add(lethal with { Enrage = true }), Thrust));
+        Assert.AreEqual(Feint, Frame(0.1f, 0, default, h => h.LethalHits.Add(lethal), Thrust));
+    }
+
+    [TestMethod]
     public void Rotations_do_not_change_the_target_while_leaving()
     {
         _movement.Requested = true;

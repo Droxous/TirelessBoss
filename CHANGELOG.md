@@ -2,6 +2,21 @@
 
 The release takes its text from the section of its version.
 
+## 1.4.0.0
+
+Debuffs you have to get rid of, and attacks that kill at once. Not tested in the game yet.
+
+- Debuffs: Reads in the game's own texts what a debuff does, so Doom, Throttle, curses, deadly stacks, Pyretic, Acceleration Bomb, freezing and many more are recognised in every fight.
+- Debuffs: Walks you to the spot that takes a dangerous debuff off a few seconds before time runs out, and holds attacks that would keep you away. It learns these spots by watching you and your group. If a debuff would kill you and no spot is known, it tries something in the arena that just lit up.
+- Debuffs: Uses Esuna, The Warden's Paean or a big heal on you if that takes off a debuff that would kill you.
+- Debuffs: Keeps you moving while standing still would freeze you, and knows when you have to stand still.
+- Instant kills: Remembers which attacks killed somebody and compares hits with the health you have left. For deadly ones it leaves earlier and holds everything that could keep you there. If no spot is safe from everything, it picks one that is at least safe from the deadly attack.
+- Instant kills: Interrupts deadly casts with Interject or Head Graze if that is possible, and uses the strongest defensive skill if you can't get away.
+- Detection: Remembers whether people survived a big attack behind an obstacle or far away from the centre, and goes there the next time.
+- Detection: Avoids puddles and gazes that the module of the fight doesn't know, and recognises about 90 enrages.
+- Warnings: Say what to do about a debuff, for example "Doom: move left, 5 s", "Stand still" or "Interrupt it". The spot where a debuff comes off is marked in the world.
+- Death recap: Names the debuff that killed you and how to get rid of it.
+
 ## 1.2.0.0
 
 Works together with Tireless Combat. Not tested in the game yet.

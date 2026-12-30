@@ -59,6 +59,28 @@ public sealed class SurvivalConfig : ConfigNode
     [PropertyDisplay("Interrupt a cast that would get you hit", depends: nameof(GuardActions))]
     public bool InterruptCasts = true;
 
+    [PageStart("Deadly debuffs and instant kills")]
+    [PropertyDisplay("Watch for dangerous debuffs", tooltip: "Doom, Throttle, curses, stacks that kill, Pyretic, Acceleration Bomb, freezing and more. The game itself says what a debuff does, so this works in every fight.")]
+    public bool WatchDebuffs = true;
+
+    [PropertyDisplay("Go where a debuff comes off", tooltip: "If the plugin knows a spot that takes a dangerous debuff off, for example a glowing platform, it treats that spot as the only safe one a few seconds before time runs out. It learns these spots from you and your group.", depends: nameof(WatchDebuffs))]
+    public bool GoToCure = true;
+
+    [PropertyDisplay("Try something that lit up if no spot is known", tooltip: "Only for debuffs that kill, and only if nobody in the group can cleanse it.", depends: nameof(GoToCure))]
+    public bool GuessCure = true;
+
+    [PropertyDisplay("Take it off with your own skill", tooltip: "Esuna, The Warden's Paean, or a big heal right before the end if full health is what it takes. Only for debuffs that kill.", depends: nameof(WatchDebuffs))]
+    public bool CureMyself = true;
+
+    [PropertyDisplay("Keep moving when standing still would freeze you", tooltip: "Walks a few steps back and forth in a safe place while you don't steer.", depends: nameof(StepOut))]
+    public bool KeepMoving = true;
+
+    [PropertyDisplay("Take attacks that kill more seriously", tooltip: "Leaves earlier, holds every attack that could keep you there, and if there is no spot that is safe from everything, picks one that is at least safe from the deadly attack.")]
+    public bool RespectLethal = true;
+
+    [PropertyDisplay("Interrupt casts that would kill you", tooltip: "With Interject or Head Graze.", depends: nameof(RespectLethal))]
+    public bool InterruptLethal = true;
+
     [PageStart("Movement")]
     [PropertyDisplay("Step out of the mechanic when time runs out", tooltip: "Walks you to the nearest safe spot, as close to your target as possible, if you haven't left by yourself. Does nothing while you hold a movement key, outside of combat, in PvP, or while a preset moves you anyway.")]
     public bool StepOut = true;
@@ -142,4 +164,10 @@ public sealed class SurvivalConfig : ConfigNode
 
     [PropertyDisplay("Understand head markers in fights without a module", tooltip: "Spread, stack and tankbuster markers that are known from supported fights.")]
     public bool ReadMarkers = true;
+
+    [PropertyDisplay("Stay out of puddles in fights without a module", tooltip: "Fire, poison and the like on the ground that is known from supported fights.")]
+    public bool AvoidPuddles = true;
+
+    [PropertyDisplay("Find the way out of attacks that hit everybody", tooltip: "Hides behind an obstacle or keeps away from the centre if that is what saved people before.")]
+    public bool StudyRaidwides = true;
 }
