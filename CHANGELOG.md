@@ -2,6 +2,13 @@
 
 The release takes its text from the section of its version.
 
+## 1.6.3.0
+
+Not tested in the game yet.
+
+- Other plugins: Dungeon and quest plugins get answers as soon as the original Boss Mod is switched off. Before, that was only checked at the start, so they got none until a reload.
+- Story battles: The way is asked for again after a failure, for example when the map was just being rebuilt. Before, the character could stand still for the rest of the battle.
+
 ## 1.6.2.0
 
 Not tested in the game yet.
