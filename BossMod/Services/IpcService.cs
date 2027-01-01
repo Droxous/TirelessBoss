@@ -3,6 +3,7 @@ using BossMod.Autorotation;
 using BossMod.Pathfinding;
 using BossMod.Survival;
 using Dalamud.Plugin;
+using Dalamud.Plugin.Ipc;
 using Dalamud.Plugin.Services;
 using Microsoft.Extensions.Hosting;
 using System.IO;
@@ -18,6 +19,7 @@ internal sealed class IpcService(
     RotationModuleManager autorotation,
     ObstacleMapManager obstacles,
     IMovementOverride movement,
+    IFramework framework,
     FightControl control,
     SurvivalGuard survival,
     WorldState ws,
@@ -28,19 +30,19 @@ internal sealed class IpcService(
     JsonSerializerOptions serOptions
 ) : IHostedService
 {
-    private Action _stopActions = () => { };
+    private readonly List<(Action Add, Action Remove)> names = [];
+    private readonly List<Action> removeOwn = [];
+    // one of the names that every copy of Boss Mod has
+    private readonly ICallGateSubscriber<bool> probe = dalamud.GetIpcSubscriber<bool>("BossMod.AI.IsEnabled");
+    private static readonly TimeSpan CheckInterval = TimeSpan.FromSeconds(2);
+    private DateTime nextCheck;
+    private bool warned;
     private readonly AIConfig aiConfig = config.Get<AIConfig>();
     private readonly ActionTweaksConfig tweaksConfig = config.Get<ActionTweaksConfig>();
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         // the names stay those of Boss Mod, so that plugins like AutoDuty and Tireless work with this one unchanged
-        if (BossModCompat.RunningOriginal(dalamud) is { } original)
-        {
-            logger.Warning($"{original} is running too, leaving its IPC alone");
-            return;
-        }
-
         Register("HasModuleByDataId", (uint dataId) => BossModuleRegistry.FindByOID(dataId) != null);
         // 'save' argument is deprecated
         Register("Configuration", (IReadOnlyList<string> args, bool save) => config.ConsoleCommand(string.Join(' ', args)));
@@ -282,6 +284,32 @@ internal sealed class IpcService(
         RegisterOwn("IsInDanger", () => guard.Danger.InDanger);
         RegisterOwn("GetDeathCount", () => recap.Count);
         RegisterOwn("GetLastDeath", () => recap.Deaths is [var last, ..] ? DeathRecap.Summary(last) : "");
+
+        framework.Update += Update;
+    }
+
+    // Boss Mod may be switched on or off at any time, and its cleanup empties the names some time after it stops counting as running
+    private void Update(IFramework _)
+    {
+        if (DateTime.Now < nextCheck)
+            return;
+        nextCheck = DateTime.Now + CheckInterval;
+
+        if (BossModCompat.RunningOriginal(dalamud) is { } original)
+        {
+            if (!warned)
+                logger.Warning($"{original} is running too, leaving its IPC alone");
+            warned = true;
+            return;
+        }
+
+        warned = false;
+        if (probe.HasFunction)
+            return;
+
+        foreach (var name in names)
+            name.Add();
+        logger.Info("Answering the calls to Boss Mod");
     }
 
     private void RegisterFightInfo()
@@ -325,54 +353,57 @@ internal sealed class IpcService(
 
     public Task StopAsync(CancellationToken cancellationToken)
     {
-        _stopActions.Invoke();
+        framework.Update -= Update;
+        foreach (var remove in removeOwn)
+            remove();
+        // by then the names are those of the other one
+        if (BossModCompat.RunningOriginal(dalamud) == null)
+            foreach (var name in names)
+                name.Remove();
         return Task.CompletedTask;
     }
 
-    private void Register<TRet>(string name, Func<TRet> func) => RegisterAs("BossMod." + name, func);
-
-    private void RegisterOwn<TRet>(string name, Func<TRet> func) => RegisterAs("TirelessBoss." + name, func);
-
-    private void RegisterAs<TRet>(string name, Func<TRet> func)
+    private void RegisterOwn<TRet>(string name, Func<TRet> func)
     {
-        var p = dalamud.GetIpcProvider<TRet>(name);
+        var p = dalamud.GetIpcProvider<TRet>("TirelessBoss." + name);
         p.RegisterFunc(func);
-        _stopActions += p.UnregisterFunc;
+        removeOwn.Add(p.UnregisterFunc);
+    }
+
+    private void Register<TRet>(string name, Func<TRet> func)
+    {
+        var p = dalamud.GetIpcProvider<TRet>("BossMod." + name);
+        names.Add((() => p.RegisterFunc(func), p.UnregisterFunc));
     }
 
     private void Register<T1, TRet>(string name, Func<T1, TRet> func)
     {
         var p = dalamud.GetIpcProvider<T1, TRet>("BossMod." + name);
-        p.RegisterFunc(func);
-        _stopActions += p.UnregisterFunc;
+        names.Add((() => p.RegisterFunc(func), p.UnregisterFunc));
     }
 
     private void Register<T1, T2, TRet>(string name, Func<T1, T2, TRet> func)
     {
         var p = dalamud.GetIpcProvider<T1, T2, TRet>("BossMod." + name);
-        p.RegisterFunc(func);
-        _stopActions += p.UnregisterFunc;
+        names.Add((() => p.RegisterFunc(func), p.UnregisterFunc));
     }
 
     private void Register<T1, T2, T3, TRet>(string name, Func<T1, T2, T3, TRet> func)
     {
         var p = dalamud.GetIpcProvider<T1, T2, T3, TRet>("BossMod." + name);
-        p.RegisterFunc(func);
-        _stopActions += p.UnregisterFunc;
+        names.Add((() => p.RegisterFunc(func), p.UnregisterFunc));
     }
 
     private void Register<T1, T2, T3, T4, TRet>(string name, Func<T1, T2, T3, T4, TRet> func)
     {
         var p = dalamud.GetIpcProvider<T1, T2, T3, T4, TRet>("BossMod." + name);
-        p.RegisterFunc(func);
-        _stopActions += p.UnregisterFunc;
+        names.Add((() => p.RegisterFunc(func), p.UnregisterFunc));
     }
 
     private void Register<T1, T2, T3, T4, T5, TRet>(string name, Func<T1, T2, T3, T4, T5, TRet> func)
     {
         var p = dalamud.GetIpcProvider<T1, T2, T3, T4, T5, TRet>("BossMod." + name);
-        p.RegisterFunc(func);
-        _stopActions += p.UnregisterFunc;
+        names.Add((() => p.RegisterFunc(func), p.UnregisterFunc));
     }
 
     //private void Register(string name, Action func)

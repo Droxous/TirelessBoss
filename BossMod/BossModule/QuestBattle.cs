@@ -245,6 +245,8 @@ public abstract class QuestBattle : ZoneModule
     private readonly ICallGateSubscriber<bool> _meshIsReady;
     private bool _combatFlag;
     private bool _playerLoaded;
+    private const float RetryWayAfter = 5;
+    private DateTime _retryWayAt;
 
     // and these are from QBW
     private delegate void AbandonDuty(bool a1);
@@ -327,9 +329,12 @@ public abstract class QuestBattle : ZoneModule
             }
         }
 
-        if (PathfindTask?.IsCompletedSuccessfully ?? false)
+        if (PathfindTask?.IsCompleted ?? false)
         {
-            CurrentWaypoints = PathfindTask.Result;
+            CurrentWaypoints = PathfindTask.IsCompletedSuccessfully ? PathfindTask.Result : [];
+            // the map may take much longer than a few tries, and nothing else would ask again
+            if (CurrentWaypoints.Count == 0)
+                _retryWayAt = World.CurrentTime.AddSeconds(RetryWayAfter);
             PathfindTask = null;
         }
     }
@@ -378,6 +383,12 @@ public abstract class QuestBattle : ZoneModule
         if (curObjective != null)
         {
             curObjective.AddAIHints?.Invoke(player, hints);
+
+            if (_retryWayAt != default && World.CurrentTime >= _retryWayAt)
+            {
+                _retryWayAt = default;
+                restartPathfind |= MayWalk(curObjective);
+            }
 
             if (restartPathfind)
             {
@@ -483,8 +494,11 @@ public abstract class QuestBattle : ZoneModule
         CurrentObjectiveNavigationProgress = 0;
         Log($"next objective: {obj}");
         CurrentWaypoints.Clear();
-        return obj != null && (!_combatFlag || obj.NavigationStrategy == NavigationStrategy.Continue);
+        _retryWayAt = default;
+        return obj != null && MayWalk(obj);
     }
+
+    private bool MayWalk(QuestObjective obj) => !_combatFlag || obj.NavigationStrategy == NavigationStrategy.Continue;
 
     private void TryPathfind(Vector3 start, List<Waypoint> connections, int maxRetries = 5)
     {
@@ -500,6 +514,7 @@ public abstract class QuestBattle : ZoneModule
             return;
         }
 
+        _retryWayAt = default;
         PathfindTask = Task.Run(() => TryPathfind([new Waypoint(start), .. connections]));
     }
 
@@ -592,7 +607,13 @@ public abstract class QuestBattle : ZoneModule
 
             CurrentWaypoints.RemoveAt(0);
             if (CurrentWaypoints.Count == 0)
-                objective.OnNavigationComplete?.Invoke();
+            {
+                // only the first part of the way was found
+                if (CurrentObjectiveNavigationProgress < objective.Connections.Count)
+                    _retryWayAt = World.CurrentTime;
+                else
+                    objective.OnNavigationComplete?.Invoke();
+            }
             MoveNext(player, objective, hints);
         }
         else
